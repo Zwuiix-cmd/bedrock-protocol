@@ -30,15 +30,12 @@ public:
         containerId = stream.readUnsignedByte().value_or(0);
         sessionId = stream.readUnsignedVarLong().value_or(0);
         title = stream.readString().value_or("");
-        slots.clear();
-        const auto count = stream.readUnsignedVarInt().value_or(0);
-        if (count == 0 || count > MaxSlots || !stream.canReadCollection(count)) {
+        slots = stream.readList([&]() {
+            return stream.readValue<NetworkItemStack>();
+        });
+        if (slots.empty() || slots.size() > MaxSlots) {
             stream.markOverflowed();
-            return;
-        }
-        slots.reserve(count);
-        for (std::uint32_t i = 0; i < count && !stream.hasOverflowed(); ++i) {
-            slots.push_back(stream.readValue<NetworkItemStack>());
+            slots.clear();
         }
     }
 

@@ -1,4 +1,5 @@
 #include <bedrock/protocol/pool/PacketPool.hpp>
+#include <bedrock/protocol/RawPacket.hpp>
 
 #include <bedrock/protocol/LoginPacket.hpp>
 #include <bedrock/protocol/PlayStatusPacket.hpp>
@@ -488,6 +489,13 @@ void PacketPool::setup() noexcept {
         registerPacket<ServerboundCursorItemDragPacket>();
         registerPacket<ClientboundPlayAudioContentPacket>();
         registerPacket<ServerboundRegisterAudioContentPacket>();
+        registerPacket<RawPacket<PacketIds::Chat>>();
+        registerPacket<RawPacket<PacketIds::ServerboundRequestOnlineMusicPlayback>>();
+        registerPacket<RawPacket<PacketIds::ClientboundOnlineMusicPlaybackResponse>>();
+        registerPacket<RawPacket<PacketIds::PlayerToggleArmorVisibilityRequest>>();
+        registerPacket<RawPacket<PacketIds::ClientboundMusicPlaybackFailure>>();
+        registerPacket<RawPacket<PacketIds::VirtualContainerOpen>>();
+        registerPacket<RawPacket<PacketIds::VirtualContainerClose>>();
     });
 }
 

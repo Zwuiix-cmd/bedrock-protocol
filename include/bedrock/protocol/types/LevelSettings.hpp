@@ -66,7 +66,7 @@ public:
     bool disablePersona = false;
     bool disableCustomSkins = false;
     bool muteEmoteAnnouncements = false;
-    std::string vanillaVersion = "1.26.60";
+    std::string vanillaVersion = "1.26.70";
     int32_t limitedWorldWidth = 0;
     int32_t limitedWorldLength = 0;
     bool isNewNether = true;

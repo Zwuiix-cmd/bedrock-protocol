@@ -124,6 +124,7 @@ public:
     std::shared_ptr<StructureEditorData> structureEditorData;
     bool isPowered;
     bool waterlogged;
+    bool keepStructureVoid;
 
 public:
     std::string_view getName() override {
@@ -136,6 +137,7 @@ public:
 		structureEditorData->read(stream);
 		isPowered = stream.readBool().value_or(false);
 		waterlogged = stream.readBool().value_or(false);
+		keepStructureVoid = stream.readBool().value_or(false);
     }
 
     void write(BinaryStream& stream) override {
@@ -143,6 +145,7 @@ public:
 		if (structureEditorData) structureEditorData->write(stream);
 		stream.writeBool(isPowered);
 		stream.writeBool(waterlogged);
+		stream.writeBool(keepStructureVoid);
     }
 };
 

@@ -14,6 +14,7 @@
 #include <vector>
 #include <bedrock/protocol/Packet.hpp>
 #include <bedrock/protocol/types/CompressionAlgorithm.hpp>
+#include <bedrock/protocol/types/SCTPRecoveryProfile.hpp>
 #include <bedrock/protocol/types/ActorEvent.hpp>
 #include <bedrock/protocol/types/AttributeEnvironmentPayloadType.hpp>
 #include <bedrock/protocol/types/AttributeLayerSettingsWeightType.hpp>
@@ -129,6 +130,7 @@ public:
     bool enableClientThrottling;
     uint8_t clientThrottleThreshold;
     float clientThrottleScalar;
+    SCTPRecoveryProfile recoveryProfile;
 
 public:
     std::string_view getName() override {
@@ -143,6 +145,7 @@ public:
 		enableClientThrottling = stream.readBool().value_or(false);
 		clientThrottleThreshold = stream.readUnsignedByte().value_or(0);
 		clientThrottleScalar = stream.readFloat().value_or(0.0f);
+        recoveryProfile = magic_enum::enum_cast<SCTPRecoveryProfile>(stream.readUnsignedByte().value_or(0)).value_or(SCTPRecoveryProfile::Conservative);
     }
 
     void write(BinaryStream& stream) override {
@@ -151,6 +154,7 @@ public:
 		stream.writeBool(enableClientThrottling);
 		stream.writeUnsignedByte(clientThrottleThreshold);
 		stream.writeFloat(clientThrottleScalar);
+        stream.writeUnsignedByte(magic_enum::enum_integer(recoveryProfile));
     }
 };
 

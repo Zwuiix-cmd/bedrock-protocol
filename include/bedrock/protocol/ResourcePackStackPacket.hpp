@@ -124,9 +124,9 @@ public:
 public:
     std::vector<std::shared_ptr<ResourcePackStackEntry>> resourcePackStack;
     bool mustAccept = false;
-    std::string baseGameVersion = "1.26.60";
+    std::string baseGameVersion = "1.26.70";
     std::shared_ptr<Experiments> experiments;
-    bool useVanillaEditorPacks;
+    uint8_t editorPackTypes;
 
 public:
     std::string_view getName() override {
@@ -142,7 +142,7 @@ public:
 		baseGameVersion = stream.readString().value_or("");
 		experiments = std::make_shared<Experiments>();
 		experiments->read(stream);
-		useVanillaEditorPacks = stream.readBool().value_or(false);
+        editorPackTypes = stream.readUnsignedByte().value_or(0);
     }
 
     void write(BinaryStream& stream) override {
@@ -153,7 +153,7 @@ public:
 		}
 		stream.writeString(baseGameVersion);
 		experiments->write(stream);
-		stream.writeBool(useVanillaEditorPacks);
+        stream.writeUnsignedByte(editorPackTypes);
     }
 };
 

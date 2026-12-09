@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 #include <bedrock/protocol/Packet.hpp>
+#include <bedrock/protocol/types/sound/SoundAttachOptions.hpp>
 #include <bedrock/protocol/types/ActorEvent.hpp>
 #include <bedrock/protocol/types/AttributeEnvironmentPayloadType.hpp>
 #include <bedrock/protocol/types/AttributeLayerSettingsWeightType.hpp>
@@ -128,6 +129,8 @@ public:
     bool bypassListenerRangeCheck = false;
     std::optional<uint64_t> serverSoundHandle;
     std::optional<float> playbackPositionSeconds;
+    std::optional<float> startDelaySeconds;
+    std::optional<SoundAttachOptions> soundAttachOptions;
 
 public:
     std::string_view getName() override {
@@ -150,6 +153,14 @@ public:
 		playbackPositionSeconds = stream.readOptional([&]() {
 			return stream.readFloat().value_or(0.0f);
 		});
+        startDelaySeconds = stream.readOptional([&]() {
+            return stream.readFloat().value_or(0.0f);
+        });
+        soundAttachOptions = stream.readOptional([&]() {
+            SoundAttachOptions options;
+            options.read(stream);
+            return options;
+        });
     }
 
     void write(BinaryStream& stream) override {
@@ -165,6 +176,12 @@ public:
 		stream.writeOptional(playbackPositionSeconds, [&](const auto& value) {
 			stream.writeFloat(value);
 		});
+        stream.writeOptional(startDelaySeconds, [&](const auto& value) {
+            stream.writeFloat(value);
+        });
+        stream.writeOptional(soundAttachOptions, [&](const auto& value) {
+            value.write(stream);
+        });
     }
 };
 

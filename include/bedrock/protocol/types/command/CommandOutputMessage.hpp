@@ -2,6 +2,7 @@
 
 #include <bedrock/protocol/io/BinaryStream.hpp>
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@ public:
     bool isInternal;
     std::string messageId;
     std::vector<std::string> parameters;
+    std::optional<std::string> rawMessage;
 
     CommandOutputMessage() = default;
 
@@ -22,6 +24,9 @@ public:
         parameters = stream.readList([&]() {
             return stream.readString().value_or("");
         });
+        rawMessage = stream.readOptional([&]() {
+            return stream.readString().value_or("");
+        });
     }
 
     virtual void write(BinaryStream& stream) const {
@@ -29,6 +34,9 @@ public:
         stream.writeBool(isInternal);
         stream.writeList(parameters, [&](const auto& item) {
             stream.writeString(item);
+        });
+        stream.writeOptional(rawMessage, [&](const auto& value) {
+            stream.writeString(value);
         });
     }
 };

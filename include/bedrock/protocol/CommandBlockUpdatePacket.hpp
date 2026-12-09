@@ -131,6 +131,7 @@ public:
     bool shouldTrackOutput;
     uint32_t tickDelay;
     bool executeOnFirstTick;
+    bool lastOutputIsRawMessage;
 
 public:
     std::string_view getName() override {
@@ -154,6 +155,7 @@ public:
 		shouldTrackOutput = stream.readBool().value_or(false);
 		tickDelay = stream.readUnsignedInt().value_or(0);
 		executeOnFirstTick = stream.readBool().value_or(false);
+		lastOutputIsRawMessage = stream.readBool().value_or(false);
     }
 
     void write(BinaryStream& stream) override {
@@ -173,6 +175,7 @@ public:
 		stream.writeBool(shouldTrackOutput);
 		stream.writeUnsignedInt(tickDelay);
 		stream.writeBool(executeOnFirstTick);
+		stream.writeBool(lastOutputIsRawMessage);
     }
 };
 

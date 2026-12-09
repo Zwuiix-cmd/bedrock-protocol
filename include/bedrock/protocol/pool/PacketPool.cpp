@@ -239,6 +239,13 @@
 #include <bedrock/protocol/ServerboundCursorItemDragPacket.hpp>
 #include <bedrock/protocol/ClientboundPlayAudioContentPacket.hpp>
 #include <bedrock/protocol/ServerboundRegisterAudioContentPacket.hpp>
+#include <bedrock/protocol/ChatPacket.hpp>
+#include <bedrock/protocol/ServerboundRequestOnlineMusicPlaybackPacket.hpp>
+#include <bedrock/protocol/ClientboundOnlineMusicPlaybackResponsePacket.hpp>
+#include <bedrock/protocol/PlayerToggleArmorVisibilityRequestPacket.hpp>
+#include <bedrock/protocol/ClientboundMusicPlaybackFailurePacket.hpp>
+#include <bedrock/protocol/VirtualContainerOpenPacket.hpp>
+#include <bedrock/protocol/VirtualContainerClosePacket.hpp>
 namespace bedrock::protocol {
 
 
@@ -488,6 +495,13 @@ void PacketPool::setup() noexcept {
         registerPacket<ServerboundCursorItemDragPacket>();
         registerPacket<ClientboundPlayAudioContentPacket>();
         registerPacket<ServerboundRegisterAudioContentPacket>();
+        registerPacket<ChatPacket>();
+        registerPacket<ServerboundRequestOnlineMusicPlaybackPacket>();
+        registerPacket<ClientboundOnlineMusicPlaybackResponsePacket>();
+        registerPacket<PlayerToggleArmorVisibilityRequestPacket>();
+        registerPacket<ClientboundMusicPlaybackFailurePacket>();
+        registerPacket<VirtualContainerOpenPacket>();
+        registerPacket<VirtualContainerClosePacket>();
     });
 }
 

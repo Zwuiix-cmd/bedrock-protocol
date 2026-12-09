@@ -33,13 +33,13 @@ public:
     std::shared_ptr<SkinImage> skinImage;
     std::vector<std::shared_ptr<SkinAnimation>> animations;
     std::string geometryDataJson = "{}";
-    std::string geometryDataEngineVersion = "1.26.60";
+    std::string geometryDataEngineVersion = "1.26.70";
     std::string animationData;
     std::string capeId;
     SkinArmSizeType armSize = SkinArmSizeType::Slim;
     std::vector<std::shared_ptr<PersonaSkinPiece>> personaPieces;
     std::vector<std::shared_ptr<PersonaPieceTintColor>> pieceTintColors;
-    TrustedSkinFlag trustedSkinFlag = TrustedSkinFlag::Unset;
+    TrustedSkinFlag trustedSkinFlag = TrustedSkinFlag::True;
     bool premium = false;
     bool persona = false;
     bool personaCapeOnClassic = false;

@@ -3,7 +3,6 @@
 #include <bedrock/protocol/Packet.hpp>
 #include <bedrock/protocol/types/inventory/NetworkItemStack.hpp>
 #include <cstdint>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -33,16 +32,9 @@ public:
         slots = stream.readList([&]() {
             return stream.readValue<NetworkItemStack>();
         });
-        if (slots.empty() || slots.size() > MaxSlots) {
-            stream.markOverflowed();
-            slots.clear();
-        }
     }
 
     void write(BinaryStream& stream) override {
-        if (slots.empty() || slots.size() > MaxSlots) {
-            throw std::invalid_argument("Invalid virtual container slot count");
-        }
         stream.writeUnsignedByte(containerId);
         stream.writeUnsignedVarLong(sessionId);
         stream.writeString(title);
@@ -50,9 +42,6 @@ public:
             slot.write(stream);
         });
     }
-
-private:
-    static constexpr std::uint32_t MaxSlots = 54;
 };
 
 } // namespace bedrock::protocol

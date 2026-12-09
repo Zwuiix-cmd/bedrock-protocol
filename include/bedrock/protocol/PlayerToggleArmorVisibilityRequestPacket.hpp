@@ -13,7 +13,7 @@ public:
     }
 
     std::string_view getName() override {
-        return "PlayerToggleArmorVisibilityRequest";
+        return magic_enum::enum_name(ID);
     }
 
     bool hideArmor = false;

@@ -17,7 +17,7 @@ public:
     }
 
     std::string_view getName() override {
-        return "VirtualContainerClose";
+        return magic_enum::enum_name(ID);
     }
 
     std::uint64_t sessionId = 0;

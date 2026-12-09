@@ -18,7 +18,7 @@ public:
     }
 
     std::string_view getName() override {
-        return "VirtualContainerOpen";
+        return magic_enum::enum_name(ID);
     }
 
     std::uint8_t containerId = 0;

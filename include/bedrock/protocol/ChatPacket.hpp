@@ -18,7 +18,7 @@ public:
     }
 
     std::string_view getName() override {
-        return "Chat";
+        return magic_enum::enum_name(ID);
     }
 
     SignedChat signedChat;

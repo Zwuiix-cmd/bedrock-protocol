@@ -15,7 +15,7 @@ public:
     }
 
     std::string_view getName() override {
-        return "ServerboundRequestOnlineMusicPlayback";
+        return magic_enum::enum_name(ID);
     }
 
     std::uint32_t requestId = 0;

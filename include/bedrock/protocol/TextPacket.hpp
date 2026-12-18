@@ -144,6 +144,7 @@ public:
     std::string sourceName;
     std::string message;
     std::vector<std::string> parameters;
+    bool queue = false;
     std::string xboxUserId;
     std::string platformChatId;
     std::optional<std::string> filteredMessage;
@@ -154,6 +155,7 @@ public:
     }
 
     void read(ReadOnlyBinaryStream& stream) override {
+		queue = false;
 		needsTranslation = stream.readBool().value_or(false);
 		auto category = stream.readUnsignedByte().value_or(0);
 		type = magic_enum::enum_cast<Type>(
@@ -189,11 +191,8 @@ public:
 					throw std::exception{};
 				}
 				message = stream.readString().value_or("");
-				auto count = stream.readUnsignedVarInt().value_or(0);
-				    const bool countAvailable = stream.canReadCollection(count);
-				for (std::size_t i = 0; (i < count) && !stream.hasOverflowed() && countAvailable && !stream.hasOverflowed(); ++i) {
-					parameters.push_back(stream.readString().value_or(""));
-				}
+				parameters = stream.readList([&]() { return stream.readString().value_or(""); });
+				queue = stream.readBool().value_or(false);
 				break;
 			}
 		}
@@ -258,10 +257,8 @@ public:
 			case Type::Popup:
 			case Type::JukeboxPopup: {
 				stream.writeString(message);
-				stream.writeUnsignedVarInt(parameters.size());
-				for (const auto& p : parameters) {
-					stream.writeString(p);
-				}
+				stream.writeList(parameters, [&](const auto& p) { stream.writeString(p); });
+				stream.writeBool(queue);
 				break;
 			}
 		}

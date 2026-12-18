@@ -27,6 +27,7 @@
 #include <bedrock/protocol/SetTimePacket.hpp>
 #include <bedrock/protocol/StopSoundPacket.hpp>
 #include <bedrock/protocol/SubChunkPacket.hpp>
+#include <bedrock/protocol/TextPacket.hpp>
 #include <bedrock/protocol/TransferPacket.hpp>
 #include <bedrock/protocol/UpdateBlockSyncedPacket.hpp>
 #include <bedrock/protocol/io/BinaryStream.hpp>
@@ -474,6 +475,22 @@ void verifyGophertunnelRoundtrip(std::string_view name, std::string_view hex) {
 }
 
 void testGophertunnelParity() {
+    // Bedrock 1.26.70, protocol 2259. Only parameterized text carries Queue.
+    verifyGophertunnelRoundtrip<TextPacket>("Raw", "000000026869000000");
+    // Reproduce the 46-byte frame including its one-byte packet header.
+    verifyGophertunnelRoundtrip<TextPacket>("Translation",
+        "01020224" "616161616161616161616161616161616161616161616161616161616161616161616161" "0000000000");
+    verifyGophertunnelRoundtrip<TextPacket>("Popup", "00020302686901017800000000");
+    verifyGophertunnelRoundtrip<TextPacket>("JukeboxPopup", "00020402686900010234320170010166");
+    {
+        const auto raw = fromHex("00020402686900010234320170010166");
+        ReadOnlyBinaryStream input(raw);
+        TextPacket text;
+        text.read(input);
+        expect(!input.hasOverflowed() && input.position() == input.size(), "incomplete Text decode");
+        expect(text.queue && text.xboxUserId == "42" && text.platformChatId == "p" &&
+               text.filteredMessage == "f", "Text fields shifted after Queue");
+    }
     verifyGophertunnelRoundtrip<NetworkStackLatencyPacket>(
         "NetworkStackLatency",
         "15cd5b070000000001");

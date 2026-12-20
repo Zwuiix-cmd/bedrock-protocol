@@ -1,4 +1,7 @@
 #include <bedrock/protocol/ActorEventPacket.hpp>
+#include <bedrock/protocol/EmotePacket.hpp>
+#include <bedrock/protocol/MoveActorAbsolutePacket.hpp>
+#include <bedrock/protocol/RequestPermissionsPacket.hpp>
 #include <bedrock/protocol/AnimatePacket.hpp>
 #include <bedrock/protocol/BlockEventPacket.hpp>
 #include <bedrock/protocol/CameraInstructionPacket.hpp>
@@ -203,6 +206,9 @@ void testInventoryTransactionTypes() {
         expect(!input.hasOverflowed(), "valid inventory transaction overflowed");
         expect(input.position() == input.size(), "valid inventory transaction left unread bytes");
         expect(decoded.trData != nullptr, "inventory transaction data was not created");
+        expect((decoded.getTransaction<UseItemTransactionData>() != nullptr) ==
+                   (type == InventoryTransactionPacket::Type::UseItem),
+               "Incorrect transaction view");
         expect(decoded.trData->getTypeId() == magic_enum::enum_integer(type), "wrong transaction data type");
     }
 
@@ -343,7 +349,7 @@ void testGeneratedCodecFixes() {
     UpdateBlockSyncedPacket synced;
     synced.blockPosition = {1, -2, 3};
     synced.blockRuntimeId = 7;
-    synced.flags = static_cast<UpdateBlockPacket::Flag>(3);
+    synced.setFlag(UpdateBlockPacket::Flag::Neighbors);
     synced.actorUniqueId = 300;
     synced.updateType = UpdateBlockSyncedPacket::Type::Create;
 
@@ -431,6 +437,32 @@ void testMalformedCollectionBounds() {
     });
     expect(values.empty(), "malformed collection unexpectedly decoded entries");
     expect(input.hasOverflowed(), "malformed collection did not stop at the stream boundary");
+}
+
+void testTypedPackets() {
+    MoveActorAbsolutePacket move{};
+    Packet& packet = move;
+    expect(packet.tryAs<MoveActorAbsolutePacket>() == &move, "Incorrect packet view");
+    expect(!packet.tryAs<EmotePacket>(), "Unrelated packet view accepted");
+    move.setFlag(MoveActorAbsolutePacket::Flag::Ground);
+    expect(!move.isTeleport(), "Ground is not a teleport");
+    move.setFlag(MoveActorAbsolutePacket::Flag::Teleport);
+    expect(move.isTeleport(), "Teleport not detected with another flag");
+    move.setFlag(MoveActorAbsolutePacket::Flag::Teleport, false);
+    expect(!move.isTeleport() && move.hasFlag(MoveActorAbsolutePacket::Flag::Ground), "Incorrect flag removal");
+
+    RequestPermissionsPacket permissions{};
+    permissions.customFlags = 0x8000;
+    permissions.setFlag(RequestPermissionsPacket::Flag::Mine);
+    expect(permissions.customFlags == 0x8002, "Lost unknown permission bits");
+    ActorEventPacket actor{};
+    actor.eventId = ActorEvent::FishHookHook;
+    BinaryStream output;
+    actor.write(output);
+    ReadOnlyBinaryStream input(output.getBuffer());
+    ActorEventPacket decoded{};
+    decoded.read(input);
+    expect(!input.hasOverflowed() && decoded.eventId == ActorEvent::FishHookHook, "Incorrect actor event");
 }
 
 void testPacketPool() {
@@ -552,6 +584,7 @@ int main() {
         testGeneratedCodecFixes();
         testMalformedBuffers();
         testMalformedCollectionBounds();
+        testTypedPackets();
         testPacketPool();
         testGophertunnelParity();
     } catch (const std::exception& exception) {

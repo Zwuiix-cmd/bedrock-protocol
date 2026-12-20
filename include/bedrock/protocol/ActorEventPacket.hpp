@@ -119,7 +119,7 @@ public:
 
 public:
     uint64_t actorRuntimeId;
-    uint8_t eventId;
+    ActorEvent eventId{};
     int32_t eventData = 0;
     std::optional<glm::vec3> firePosition;
 
@@ -130,7 +130,7 @@ public:
 
     void read(ReadOnlyBinaryStream& stream) override {
 		actorRuntimeId = stream.readActorRuntimeID().value_or(0);
-		eventId = stream.readUnsignedByte().value_or(0);
+		eventId = static_cast<ActorEvent>(stream.readUnsignedByte().value_or(0));
 		eventData = stream.readVarInt().value_or(0);
 		firePosition = stream.readOptional([&]() {
 			return stream.readVec3().value_or(glm::vec3(0.0f));
@@ -139,7 +139,7 @@ public:
 
     void write(BinaryStream& stream) override {
 		stream.writeActorRuntimeID(actorRuntimeId);
-		stream.writeUnsignedByte(eventId);
+		stream.writeUnsignedByte(magic_enum::enum_integer(eventId));
 		stream.writeVarInt(eventData);
 		stream.writeOptional(firePosition, [&](const auto& value) {
 			stream.writeVec3(value);

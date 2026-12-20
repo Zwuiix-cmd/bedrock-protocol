@@ -134,6 +134,11 @@ public:
     std::optional<std::vector<std::shared_ptr<InventoryTransactionChangedSlotsHack>>> requestChangedSlots;
     std::shared_ptr<TransactionData> trData;
 
+    template <typename T>
+    [[nodiscard]] const T* getTransaction() const noexcept {
+        return dynamic_cast<const T*>(trData.get());
+    }
+
 public:
     std::string_view getName() override {
         return magic_enum::enum_name(ID);

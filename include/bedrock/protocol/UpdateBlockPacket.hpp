@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 #include <bedrock/protocol/Packet.hpp>
+#include <bedrock/protocol/types/PacketFlags.hpp>
 #include <bedrock/protocol/types/ActorEvent.hpp>
 #include <bedrock/protocol/types/AttributeEnvironmentPayloadType.hpp>
 #include <bedrock/protocol/types/AttributeLayerSettingsWeightType.hpp>
@@ -137,6 +138,14 @@ public:
     Layer dataLayerId = Layer::Normal;
 
 public:
+    [[nodiscard]] bool hasFlag(Flag flag) const noexcept {
+        return detail::hasFlag(flags, flag);
+    }
+
+    void setFlag(Flag flag, bool enabled = true) noexcept {
+        detail::setFlag(flags, flag, enabled);
+    }
+
     std::string_view getName() override {
         return magic_enum::enum_name(ID);
     }

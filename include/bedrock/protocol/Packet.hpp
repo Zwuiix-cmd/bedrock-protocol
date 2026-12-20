@@ -18,6 +18,11 @@ public:
     virtual std::string_view getName() = 0;
     virtual PacketIds getId() = 0;
 
+    template <typename T>
+    [[nodiscard]] T* tryAs() {
+        return getId() == T::ID ? dynamic_cast<T*>(this) : nullptr;
+    }
+
     virtual void write(BinaryStream& stream) = 0;
     virtual void read(ReadOnlyBinaryStream& stream) = 0;
 };

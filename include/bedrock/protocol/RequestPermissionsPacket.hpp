@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 #include <bedrock/protocol/Packet.hpp>
+#include <bedrock/protocol/types/PacketFlags.hpp>
 #include <bedrock/protocol/types/PlayerPermissions.hpp>
 #include <bedrock/protocol/types/ActorEvent.hpp>
 #include <bedrock/protocol/types/AttributeEnvironmentPayloadType.hpp>
@@ -132,9 +133,17 @@ public:
 
     int64_t targetActorUniqueId;
     PlayerPermissions playerPermission;
-    uint16_t customFlags;
+    uint16_t customFlags{};
 
 public:
+    [[nodiscard]] bool hasFlag(Flag flag) const noexcept {
+        return detail::hasFlag(customFlags, flag);
+    }
+
+    void setFlag(Flag flag, bool enabled = true) noexcept {
+        detail::setFlag(customFlags, flag, enabled);
+    }
+
     std::string_view getName() override {
         return magic_enum::enum_name(ID);
     }

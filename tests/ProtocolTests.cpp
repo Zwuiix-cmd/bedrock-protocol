@@ -287,6 +287,10 @@ void testPlayerAuthInputBlockActions() {
     expect(decoded.blockActions->size() == 1, "block action count changed");
     expect(decoded.blockActions->front().actionType == PlayerAction::StopBreak, "block action type changed");
 
+    // A value outside the byte range must not wrap to StartBreak.
+    expect(!PlayerBlockAction::isValidActionType(static_cast<PlayerAction>(256)), "block action was truncated");
+    expect(!PlayerBlockAction::isValidActionType(PlayerAction::InternalUpdate), "internal action accepted as block action");
+
     packet.blockActions->clear();
     output.reset();
     packet.write(output);

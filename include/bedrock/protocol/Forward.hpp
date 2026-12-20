@@ -242,7 +242,7 @@ class PassengerOfBlockData;
 class PersonaPieceTintColor;
 class PersonaSkinPiece;
 class PlaceStackRequestAction;
-enum class PlayerAction : uint8_t;
+enum class PlayerAction : int32_t;
 class PlayerAuthInputVehicleInfo;
 class PlayerListEntry;
 enum class PlayerMetadataFlags : uint8_t;

@@ -6,7 +6,8 @@
 
 namespace bedrock::protocol {
 
-enum class PlayerAction : uint8_t {
+enum class PlayerAction : int32_t {
+    Unknown = -1,
     StartBreak = 0,
     AbortBreak = 1,
     StopBreak = 2,
@@ -26,6 +27,7 @@ enum class PlayerAction : uint8_t {
     StopGlide = 16,
     BuildDenied = 17,
     CrackBlock = 18,
+    CrackBreak = CrackBlock,
     ChangeSkin = 19,
     SetEnchantmentSeed = 20,
     StartSwimming = 21,
@@ -43,8 +45,12 @@ enum class PlayerAction : uint8_t {
     StopCrawling = 33,
     StartFlying = 34,
     StopFlying = 35,
+    DeprecatedClientAckServerData = 36,
     StartUsingItem = 37,
-    CrackBreak = 18,
+    InternalUpdate = 38,
+    Count = 39,
 };
+
+static_assert(sizeof(PlayerAction) == 4);
 
 } // namespace bedrock::protocol

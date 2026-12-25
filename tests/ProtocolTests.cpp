@@ -504,6 +504,7 @@ void verifyGophertunnelRoundtrip(std::string_view name, std::string_view hex) {
     TPacket packet;
     packet.read(input);
     expect(!input.hasOverflowed(), std::string(name) + ": overflowed while reading gophertunnel bytes");
+    expect(input.fullyRead(), std::string(name) + ": unread gophertunnel bytes");
 
     BinaryStream output;
     packet.write(output);
@@ -554,7 +555,7 @@ void testGophertunnelParity() {
     verifyGophertunnelRoundtrip<ContainerOpenPacket>("ContainerOpen", "01001480010901");
     verifyGophertunnelRoundtrip<ContainerClosePacket>("ContainerClose", "010001");
     verifyGophertunnelRoundtrip<AnimatePacket>("Animate", "01050000000001046e6f6e6500");
-    verifyGophertunnelRoundtrip<PlaySoundPacket>("PlaySound", "0a72616e646f6d2e6f72621020300000803f0000803f00000000");
+    verifyGophertunnelRoundtrip<PlaySoundPacket>("PlaySound", "0a72616e646f6d2e6f72621020300000803f0000803f000000000000");
     verifyGophertunnelRoundtrip<StopSoundPacket>("StopSound", "0a72616e646f6d2e6f72620000");
     verifyGophertunnelRoundtrip<TransferPacket>("Transfer", "10706c61792e6578616d706c652e636f6dbc4a0000");
     verifyGophertunnelRoundtrip<PlayerActionPacket>("PlayerAction", "0100148001141480011402");
@@ -568,6 +569,30 @@ void testGophertunnelParity() {
     meta.set<std::string>(EntityMetadataProperties::Nametag, "Test");
     const auto* name = meta.get<std::string>(EntityMetadataProperties::Nametag);
     expect(name && *name == "Test", "EntityMetadataCollection::get<std::string>(Nametag) failed");
+}
+
+void testPlaySoundCoordinates() {
+    const auto raw = fromHex("0a72616e646f6d2e6f72621801070000803f0000803f000000000000");
+    ReadOnlyBinaryStream input(raw);
+    PlaySoundPacket packet{};
+    packet.read(input);
+    expect(input.fullyRead(), "incomplete PlaySound");
+    expect(packet.x == 1.5f && packet.y == -0.125f && packet.z == -0.5f, "lost fractional sound position");
+    BinaryStream output;
+    packet.write(output);
+    expect(output.getBuffer() == raw, "fractional PlaySound changed on write");
+
+    ReadOnlyBinaryStream extended(raw + "X");
+    packet.read(extended);
+    expect(!extended.hasOverflowed() && !extended.fullyRead(), "unread suffix treated as a complete packet");
+
+    for (std::size_t missing = 1; missing <= 2; ++missing) {
+        const auto truncated = raw.substr(0, raw.size() - missing);
+        ReadOnlyBinaryStream shortInput(truncated);
+        PlaySoundPacket incomplete{};
+        incomplete.read(shortInput);
+        expect(shortInput.hasOverflowed() && !shortInput.fullyRead(), "PlaySound accepted missing optional markers");
+    }
 }
 
 } // namespace
@@ -586,6 +611,7 @@ int main() {
         testMalformedCollectionBounds();
         testTypedPackets();
         testPacketPool();
+        testPlaySoundCoordinates();
         testGophertunnelParity();
     } catch (const std::exception& exception) {
         std::cerr << "protocol tests failed: " << exception.what() << '\n';

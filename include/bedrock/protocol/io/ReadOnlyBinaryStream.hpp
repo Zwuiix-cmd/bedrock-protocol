@@ -89,6 +89,11 @@ public:
     void markOverflowed() noexcept { overflowed = true; }
     [[nodiscard]] std::size_t position() const noexcept { return readPointer; }
     [[nodiscard]] std::size_t size() const noexcept { return bufferSize; }
+
+    [[nodiscard]] bool fullyRead() const noexcept {
+        return !overflowed && readPointer == bufferSize;
+    }
+
     [[nodiscard]] std::string_view data() const noexcept {
         return std::string_view(reinterpret_cast<const char*>(bufferData), bufferSize);
     }

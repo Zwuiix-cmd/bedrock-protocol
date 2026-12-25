@@ -140,9 +140,9 @@ public:
     void read(ReadOnlyBinaryStream& stream) override {
 		soundName = stream.readString().value_or("");
 		auto blockPosition = stream.readSignedBlockPos().value_or(glm::ivec3(0));
-		x = (blockPosition.x / 8);
-		y = (blockPosition.y / 8);
-		z = (blockPosition.z / 8);
+		x = blockPosition.x / 8.0f;
+		y = blockPosition.y / 8.0f;
+		z = blockPosition.z / 8.0f;
 		volume = stream.readFloat().value_or(0.0f);
 		pitch = stream.readFloat().value_or(0.0f);
 		loopCount = stream.readVarInt().value_or(0);

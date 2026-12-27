@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/google/uuid"
+	"github.com/sandertv/gophertunnel/minecraft/nbt"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
@@ -89,7 +90,15 @@ func fuzzValue(v reflect.Value, rng *rand.Rand, depth int) {
 	}
 }
 
-func populatePacket(pk packet.Packet, rng *rand.Rand) {
+func marshalFixtureNBT(value any) []byte {
+	data, err := nbt.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return data
+}
+
+func populatePacket(pk packet.Packet, rng *rand.Rand, iteration int) {
 	fuzzValue(reflect.ValueOf(pk).Elem(), rng, 0)
 	switch p := pk.(type) {
 	case *packet.Text:
@@ -98,6 +107,17 @@ func populatePacket(pk packet.Packet, rng *rand.Rand) {
 	case *packet.AddPlayer:
 		if p.BuildPlatform == 0 {
 			p.BuildPlatform = -1
+		}
+	case *packet.PlayerList:
+		for i := range p.Entries {
+			entry := &p.Entries[i]
+			if entry.ActionType == protocol.PlayerListActionAdd {
+				if entry.BuildPlatform == 0 {
+					entry.BuildPlatform = -1
+				}
+				entry.Skin.SkinResourcePatch = []byte("{}")
+				entry.Skin.SkinGeometry = []byte("{}")
+			}
 		}
 	case *packet.PacketViolationWarning:
 		if p.Type != packet.ViolationTypeMalformed {
@@ -111,6 +131,27 @@ func populatePacket(pk packet.Packet, rng *rand.Rand) {
 			Actions:     []protocol.StackRequestAction{&protocol.LabTableCombineStackRequestAction{}},
 			FilterCause: -1,
 		}}
+	case *packet.ItemStackResponse:
+		status := uint8(iteration % (protocol.ItemStackResponseStatusScreenStackError + 1))
+		response := protocol.ItemStackResponse{Status: status, RequestID: -1}
+		if status == protocol.ItemStackResponseStatusOK {
+			response.ContainerInfo = []protocol.StackResponseContainerInfo{{
+				Container: protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory},
+				SlotInfo:  []protocol.StackResponseSlotInfo{{Slot: 4, HotbarSlot: 7, Count: 1, StackNetworkID: 5}},
+			}}
+		}
+		p.Responses = []protocol.ItemStackResponse{response}
+	case *packet.PlayerAuthInput:
+		inputModes := [...]uint32{packet.InputModeGamePadAndMouse, packet.InputModeMouse, packet.InputModeTouch, packet.InputModeGamePad}
+		p.InputMode = inputModes[iteration%len(inputModes)]
+	case *packet.NetworkSettings:
+		algorithms := [...]uint16{packet.CompressionAlgorithmNone, packet.CompressionAlgorithmFlate, packet.CompressionAlgorithmSnappy}
+		p.CompressionAlgorithm = algorithms[iteration%len(algorithms)]
+	case *packet.LabTable:
+		p.ActionType = packet.LabTableActionReact
+		p.ReactionType = byte(3 + iteration%10)
+	case *packet.GraphicsOverrideParameter:
+		p.ParameterType = uint8(49 + iteration%3)
 	case *packet.RequestAbility:
 		p.Ability = 9
 		p.Value = false
@@ -147,7 +188,18 @@ func populatePacket(pk packet.Packet, rng *rand.Rand) {
 		p.ClientProtocol = 0
 		p.ConnectionRequest = []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
 	case *packet.AvailableActorIdentifiers:
-		p.SerialisedEntityIdentifiers = []byte{0x0a, 0x00, 0x00}
+		p.SerialisedEntityIdentifiers = marshalFixtureNBT(struct {
+			Identifiers []struct{} `nbt:"idlist"`
+		}{})
+	case *packet.LevelEventGeneric:
+		p.EventID = 2026
+		origin := struct {
+			X float32 `nbt:"originX"`
+			Y float32 `nbt:"originY"`
+			Z float32 `nbt:"originZ"`
+		}{X: 2, Y: 68, Z: -1}
+		// The headless compound keeps its End marker and omits the root type and empty name.
+		p.SerialisedEventData = marshalFixtureNBT(origin)[2:]
 	case *packet.PhotoTransfer:
 		p.PhotoName = ".jpeg"
 		p.BookID = ""
@@ -156,12 +208,16 @@ func populatePacket(pk packet.Packet, rng *rand.Rand) {
 	case *packet.StructureTemplateDataRequest:
 		p.RequestType = 1
 	case *packet.PlayerSkin:
+		p.Skin.SkinResourcePatch = []byte("{}")
+		p.Skin.SkinGeometry = []byte("{}")
 		p.Skin.SkinImageWidth = 0
 		p.Skin.SkinImageHeight = 0
 		p.Skin.SkinData = nil
 		p.Skin.CapeImageWidth = 0
 		p.Skin.CapeImageHeight = 0
 		p.Skin.CapeData = nil
+	case *packet.ModalFormResponse:
+		p.ResponseData = protocol.Option([]byte("true"))
 	case *packet.PrimitiveShapes:
 		p.Shapes = nil
 	case *packet.Event:
@@ -255,7 +311,7 @@ func main() {
 		}
 		for it := 0; it < *iterations; it++ {
 			pk := pool[id]()
-			populatePacket(pk, rng)
+			populatePacket(pk, rng, it)
 			name := reflect.TypeOf(pk).Elem().Name()
 			raw, err := safeMarshal(pk)
 			if err != nil {

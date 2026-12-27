@@ -120,6 +120,7 @@ public:
 
 public:
     enum class Action : uint8_t {
+        NoAction = 0,
         SwingArm = 1,
         StopSleep = 3,
         CriticalHit = 4,

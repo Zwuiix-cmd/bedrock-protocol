@@ -61,6 +61,11 @@ public:
     static std::shared_ptr<ItemStackRequest> create(ReadOnlyBinaryStream& stream) {
         auto result = std::make_shared<ItemStackRequest>();
         result->requestId = stream.readVarInt().value_or(0);
+        if (!isClientRequestId(result->requestId)) {
+            stream.markOverflowed();
+            return result;
+        }
+
         result->actions = stream.readList([&]() {
             const auto type = stream.readUnsignedVarInt().value_or(0);
             const auto innerType = stream.readUnsignedByte().value_or(0);
@@ -88,7 +93,10 @@ public:
     }
 
     virtual void write(BinaryStream& stream) const {
-		stream.writeVarInt(requestId);
+        if (!isClientRequestId(this->requestId))
+            throw std::invalid_argument("Item stack request ID must be negative and odd");
+
+        stream.writeVarInt(this->requestId);
         stream.writeList(this->actions, [&](const auto& action) {
             if (!action)
                 throw std::invalid_argument("Missing item stack request action");
@@ -102,6 +110,11 @@ public:
 			stream.writeString(value);
 		});
 		stream.writeInt(filterStringCause);
+    }
+
+private:
+    [[nodiscard]] static bool isClientRequestId(int32_t requestId) noexcept {
+        return requestId < 0 && requestId % 2 != 0;
     }
 };
 

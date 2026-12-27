@@ -3,8 +3,10 @@
 #include <bedrock/protocol/io/BinaryStream.hpp>
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <nlohmann/json.hpp>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -98,17 +100,41 @@ public:
     virtual void read(ReadOnlyBinaryStream& stream);
 
     virtual void write(BinaryStream& stream) const;
+
+private:
+    [[nodiscard]] static bool isValidAppearanceJson(const std::string& value) {
+        return value.empty() || (value.find('\0') == std::string::npos && nlohmann::json::accept(value));
+    }
 };
 
 inline void SkinData::read(ReadOnlyBinaryStream& stream) {
         skinId = stream.readString().value_or("");
         resourcePatch = stream.readString().value_or("");
+        if (!isValidAppearanceJson(this->resourcePatch)) {
+            stream.markOverflowed();
+            return;
+        }
+
         skinImage = std::make_shared<SkinImage>();
         skinImage->read(stream);
+        if (stream.hasOverflowed())
+            return;
+
         animations = stream.readObjectList<SkinAnimation>();
+        if (stream.hasOverflowed())
+            return;
+
         capeImage = std::make_shared<SkinImage>();
         capeImage->read(stream);
+        if (stream.hasOverflowed())
+            return;
+
         geometryDataJson = stream.readString().value_or("");
+        if (!isValidAppearanceJson(this->geometryDataJson)) {
+            stream.markOverflowed();
+            return;
+        }
+
         geometryDataEngineVersion = stream.readString().value_or("");
         animationData = stream.readString().value_or("");
         capeId = stream.readString().value_or("");
@@ -132,6 +158,9 @@ inline void SkinData::read(ReadOnlyBinaryStream& stream) {
 }
 
 inline void SkinData::write(BinaryStream& stream) const {
+        if (!isValidAppearanceJson(this->resourcePatch) || !isValidAppearanceJson(this->geometryDataJson))
+            throw std::invalid_argument("Invalid skin appearance JSON");
+
         stream.writeString(skinId);
         stream.writeString(resourcePatch);
         skinImage->write(stream);

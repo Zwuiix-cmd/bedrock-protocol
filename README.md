@@ -4,8 +4,8 @@ A C++20 library for the Minecraft Bedrock network protocol.
 
 ## Build
 
-The project provides a CMake library target. GLM, magic_enum, and EnTT for
-`PacketPool` are fetched automatically.
+The CMake target fetches GLM, magic_enum and nlohmann_json automatically.
+Building `PacketPool` also fetches EnTT.
 
 ```powershell
 cmake -S . -B build

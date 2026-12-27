@@ -6,10 +6,10 @@
 
 namespace bedrock::protocol {
 
-enum class CompressionAlgorithm : uint8_t {
+enum class CompressionAlgorithm : uint16_t {
     Zlib = 0,
     Snappy = 1,
-    None = 255,
+    None = 65535,
 };
 
 } // namespace bedrock::protocol

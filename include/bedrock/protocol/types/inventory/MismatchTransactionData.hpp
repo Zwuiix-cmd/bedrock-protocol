@@ -3,7 +3,7 @@
 #include <bedrock/protocol/io/BinaryStream.hpp>
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
 #include <cstdint>
-#include <exception>
+#include <stdexcept>
 
 #include <bedrock/protocol/types/inventory/TransactionData.hpp>
 namespace bedrock::protocol {
@@ -20,16 +20,16 @@ public:
     int32_t getTypeId() const override { return static_cast<int32_t>(ID); }
 
     void read(ReadOnlyBinaryStream& stream) override {
-        actions = stream.readObjectList<NetworkInventoryAction>();
-        if (actions.size() > 0) {
-            throw std::exception{};
-        }
+        this->readActions(stream);
+        if (!this->actions.empty())
+            stream.markOverflowed();
     }
 
     void write(BinaryStream& stream) const override {
-        stream.writeList(actions, [&](const auto& item) {
-            item->write(stream);
-        });
+        if (!this->actions.empty())
+            throw std::invalid_argument("Inventory mismatch cannot contain actions");
+
+        this->writeActions(stream);
     }
 };
 

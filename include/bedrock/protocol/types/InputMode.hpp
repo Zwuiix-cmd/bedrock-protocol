@@ -12,6 +12,7 @@ enum class InputMode : uint8_t {
     Touchscreen = 2,
     GamePad = 3,
     MotionController = 4,
+    GamePadAndMouse = 5,
 };
 
 } // namespace bedrock::protocol

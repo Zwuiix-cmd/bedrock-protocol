@@ -19,13 +19,11 @@ public:
     int32_t getTypeId() const override { return static_cast<int32_t>(ID); }
 
     void read(ReadOnlyBinaryStream& stream) override {
-        actions = stream.readObjectList<NetworkInventoryAction>();
+        this->readActions(stream);
     }
 
     void write(BinaryStream& stream) const override {
-        stream.writeList(actions, [&](const auto& item) {
-            item->write(stream);
-        });
+        this->writeActions(stream);
     }
 };
 

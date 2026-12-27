@@ -6,7 +6,8 @@
 
 namespace bedrock::protocol {
 
-enum class GameMode : uint8_t {
+enum class GameMode : int8_t {
+    Undefined = -1,
     Survival = 0,
     Creative = 1,
     Adventure = 2,

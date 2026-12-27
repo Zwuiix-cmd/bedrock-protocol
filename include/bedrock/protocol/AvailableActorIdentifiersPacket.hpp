@@ -129,10 +129,20 @@ public:
 
     void read(ReadOnlyBinaryStream& stream) override {
 		identifiers = NetworkNbtSerializer::read(stream);
+        if (!this->hasIdentifierList())
+            stream.markOverflowed();
     }
 
     void write(BinaryStream& stream) override {
+        if (!this->hasIdentifierList())
+            throw std::invalid_argument("Missing actor identifier list");
+
 		NetworkNbtSerializer::write(stream, identifiers);
+    }
+
+private:
+    [[nodiscard]] bool hasIdentifierList() const {
+        return this->identifiers && this->identifiers->get<ListTag>("idlist") != nullptr;
     }
 };
 

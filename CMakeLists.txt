@@ -7,10 +7,11 @@ include(CTest)
 include(GNUInstallDirs)
 
 option(BEDROCK_PROTOCOL_BUILD_POOL "Build the generated PacketPool implementation" ON)
-option(BEDROCK_PROTOCOL_FETCH_DEPENDENCIES "Fetch GLM, magic_enum, and EnTT" ON)
+option(BEDROCK_PROTOCOL_FETCH_DEPENDENCIES "Fetch GLM, magic_enum, nlohmann_json, and EnTT" ON)
 option(BEDROCK_PROTOCOL_FETCH_ENTT "Fetch EnTT when PacketPool is enabled" ON)
 option(BEDROCK_PROTOCOL_FETCH_GLM "Fetch GLM" ON)
 option(BEDROCK_PROTOCOL_FETCH_MAGIC_ENUM "Fetch magic_enum" ON)
+option(BEDROCK_PROTOCOL_FETCH_JSON "Fetch nlohmann_json" ON)
 option(BEDROCK_PROTOCOL_BUILD_TESTS "Build the protocol regression tests" OFF)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -32,6 +33,15 @@ if(BEDROCK_PROTOCOL_FETCH_DEPENDENCIES)
             GIT_TAG 7c58a87f7785720cfe3a9fc38115a175b5433394
         )
         FetchContent_MakeAvailable(magic_enum)
+    endif()
+
+    if(BEDROCK_PROTOCOL_FETCH_JSON AND NOT TARGET nlohmann_json::nlohmann_json)
+        FetchContent_Declare(
+            nlohmann_json
+            GIT_REPOSITORY https://github.com/nlohmann/json.git
+            GIT_TAG v3.12.0
+        )
+        FetchContent_MakeAvailable(nlohmann_json)
     endif()
 
     if(BEDROCK_PROTOCOL_FETCH_GLM AND NOT TARGET glm::glm)
@@ -58,6 +68,9 @@ endif()
 
 if(NOT TARGET magic_enum::magic_enum AND NOT TARGET magic_enum)
     find_package(magic_enum CONFIG REQUIRED)
+endif()
+if(NOT TARGET nlohmann_json::nlohmann_json)
+    find_package(nlohmann_json CONFIG REQUIRED)
 endif()
 if(NOT TARGET glm::glm)
     find_package(glm CONFIG REQUIRED)
@@ -108,6 +121,7 @@ target_link_libraries(
     ${BEDROCK_PROTOCOL_TARGET_SCOPE}
     ${BEDROCK_PROTOCOL_MAGIC_ENUM_TARGET}
     glm::glm
+    nlohmann_json::nlohmann_json
 )
 
 if(BEDROCK_PROTOCOL_BUILD_POOL)

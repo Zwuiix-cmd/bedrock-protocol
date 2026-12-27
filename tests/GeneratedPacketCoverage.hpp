@@ -278,6 +278,7 @@ void run(Expect&& expect) {
             case PacketIds::UpdateEquip:
                 return {std::string(4, '\0') + emptyCompound};
             case PacketIds::AvailableActorIdentifiers:
+                return {std::string("\x0a\x00\x09\x06" "idlist" "\x0a\x00\x00", 13)};
             case PacketIds::JigsawStructureData:
             case PacketIds::SyncActorProperty:
                 return {emptyCompound};

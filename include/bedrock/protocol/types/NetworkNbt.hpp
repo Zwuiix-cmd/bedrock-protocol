@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -179,7 +180,8 @@ public:
     CompoundTag() = default;
     explicit CompoundTag(std::string name) : name(std::move(name)) {}
 
-    CompoundTag(const CompoundTag& other) : name(other.name) {
+    CompoundTag(const CompoundTag& other)
+        : name(other.name), receivedOrder(other.receivedOrder), headlessHasEnd(other.headlessHasEnd) {
         for (const auto& [key, tag] : other.value) {
             value.emplace(key, tag != nullptr ? tag->clone() : nullptr);
         }
@@ -188,9 +190,7 @@ public:
     CompoundTag& operator=(const CompoundTag& other) {
         if (this == &other) return *this;
         CompoundTag copy(other);
-        name = std::move(copy.name);
-        value = std::move(copy.value);
-        return *this;
+        return *this = std::move(copy);
     }
 
     CompoundTag(CompoundTag&&) noexcept = default;
@@ -230,6 +230,13 @@ public:
 
     [[nodiscard]] NbtTagType getType() const noexcept override { return NbtTagType::Compound; }
     [[nodiscard]] std::unique_ptr<NbtTag> clone() const override { return std::make_unique<CompoundTag>(*this); }
+
+private:
+    friend class NetworkNbtSerializer;
+
+    // Keep the public map editable. Only unsorted compounds need a separate wire order.
+    std::vector<std::string> receivedOrder;
+    bool headlessHasEnd = true;
 };
 
 enum class NbtFormat : uint8_t {
@@ -285,7 +292,7 @@ public:
 
         ReadOnlyBinaryStream stream(data.substr(offset));
         auto result = std::make_shared<CompoundTag>();
-        if (!readCompoundPayload(stream, *result) || stream.hasOverflowed()) {
+        if (!readCompoundPayload(stream, *result, NbtFormat::Network, 0, true) || stream.hasOverflowed()) {
             throw std::exception{};
         }
         offset += stream.position();
@@ -295,7 +302,7 @@ public:
     static std::string writeHeadless(const std::shared_ptr<CompoundTag>& tag) {
         BinaryStream stream;
         if (tag != nullptr) {
-            writeCompoundPayload(stream, *tag);
+            writeCompoundPayload(stream, *tag, NbtFormat::Network, 0, tag->headlessHasEnd);
         } else {
             CompoundTag empty;
             writeCompoundPayload(stream, empty);
@@ -464,8 +471,14 @@ private:
     }
 
     static bool readCompoundPayload(ReadOnlyBinaryStream& stream, CompoundTag& tag,
-                                    NbtFormat format = NbtFormat::Network, std::size_t depth = 0) {
+                                    NbtFormat format = NbtFormat::Network, std::size_t depth = 0,
+                                    bool headless = false) {
         while (true) {
+            if (headless && stream.fullyRead()) {
+                tag.headlessHasEnd = false;
+                return true;
+            }
+
             const auto type = stream.readUnsignedByte();
             if (!type || !isKnownType(*type)) return false;
             if (*type == static_cast<uint8_t>(NbtTagType::End)) return true;
@@ -476,6 +489,15 @@ private:
             auto payload = readPayload(stream, static_cast<NbtTagType>(*type), format, depth + 1);
             if (!payload)
                 return false;
+
+            if (tag.receivedOrder.empty() && !tag.value.empty() && *name < tag.value.rbegin()->first) {
+                tag.receivedOrder.reserve(tag.value.size() + 1);
+                for (const auto& entry : tag.value)
+                    tag.receivedOrder.push_back(entry.first);
+            }
+            if (!tag.receivedOrder.empty() && !tag.value.contains(*name))
+                tag.receivedOrder.push_back(*name);
+
             tag.set(std::move(*name), std::move(payload));
         }
     }
@@ -556,14 +578,40 @@ private:
     }
 
     static void writeCompoundPayload(BinaryStream& stream, const CompoundTag& tag,
-                                     NbtFormat format = NbtFormat::Network, std::size_t depth = 0) {
-        for (const auto& [name, child] : tag.value) {
-            if (!child || child->getType() == NbtTagType::End) continue;
+                                     NbtFormat format = NbtFormat::Network, std::size_t depth = 0,
+                                     bool writeEnd = true) {
+        const auto writeChild = [&](const auto& entry) {
+            const auto& [name, child] = entry;
+            if (!child || child->getType() == NbtTagType::End)
+                return;
+
             stream.writeUnsignedByte(static_cast<uint8_t>(child->getType()));
             writeString(stream, name, format);
             writePayload(stream, *child, format, depth + 1);
+        };
+
+        std::size_t visited = 0;
+        for (const auto& name : tag.receivedOrder) {
+            const auto it = tag.value.find(name);
+            if (it == tag.value.end())
+                continue;
+
+            writeChild(*it);
+            ++visited;
         }
-        stream.writeUnsignedByte(static_cast<uint8_t>(NbtTagType::End));
+
+        if (visited == 0) {
+            for (const auto& entry : tag.value)
+                writeChild(entry);
+        } else if (visited < tag.value.size()) {
+            const std::unordered_set<std::string_view> original(tag.receivedOrder.begin(), tag.receivedOrder.end());
+            for (const auto& entry : tag.value)
+                if (!original.contains(entry.first))
+                    writeChild(entry);
+        }
+
+        if (writeEnd)
+            stream.writeUnsignedByte(static_cast<uint8_t>(NbtTagType::End));
     }
 };
 

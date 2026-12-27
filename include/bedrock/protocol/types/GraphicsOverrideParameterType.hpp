@@ -56,6 +56,9 @@ enum class GraphicsOverrideParameterType : uint8_t {
     FlashIlluminance = 46,
     AmbientColor = 47,
     AmbientIlluminance = 48,
+    EmissiveDesaturation = 49,
+    SkyIntensity = 50,
+    OrbitalOffsetDegrees = 51,
 };
 
 } // namespace bedrock::protocol

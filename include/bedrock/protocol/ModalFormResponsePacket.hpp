@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nlohmann/json.hpp>
 #include <cstdint>
 #include <exception>
 #include <limits>
@@ -137,6 +138,11 @@ public:
 		formData = stream.readOptional([&]() {
 			return stream.readString().value_or("");
 		});
+        if (!this->hasValidFormData()) {
+            stream.markOverflowed();
+            return;
+        }
+
 		cancelReason = stream.readOptional([&]() {
 			return magic_enum::enum_cast<Reason>(
 			stream.readUnsignedByte().value_or(0)
@@ -145,6 +151,9 @@ public:
     }
 
     void write(BinaryStream& stream) override {
+        if (!this->hasValidFormData())
+            throw std::invalid_argument("Invalid modal form response JSON");
+
 		stream.writeUnsignedVarInt(formId);
 		stream.writeOptional(formData, [&](const auto& value) {
 			stream.writeString(value);
@@ -152,6 +161,14 @@ public:
 		stream.writeOptional(cancelReason, [&](const auto& value) {
 			stream.writeUnsignedByte(value);
 		});
+    }
+
+private:
+    [[nodiscard]] bool hasValidFormData() const {
+        if (!this->formData)
+            return true;
+
+        return this->formData->find('\0') == std::string::npos && nlohmann::json::accept(*this->formData);
     }
 };
 

@@ -13,6 +13,7 @@ namespace bedrock::protocol {
 class SkinAnimation {
 public:
     enum class Type : uint8_t {
+        None = 0,
         Head = 1,
         Body32 = 2,
         Body64 = 3,

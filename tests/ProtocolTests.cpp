@@ -3,25 +3,34 @@
 #include <bedrock/protocol/MoveActorAbsolutePacket.hpp>
 #include <bedrock/protocol/RequestPermissionsPacket.hpp>
 #include <bedrock/protocol/AnimatePacket.hpp>
+#include <bedrock/protocol/AvailableActorIdentifiersPacket.hpp>
+#include <bedrock/protocol/BlockActorDataPacket.hpp>
 #include <bedrock/protocol/BlockEventPacket.hpp>
 #include <bedrock/protocol/CameraInstructionPacket.hpp>
 #include <bedrock/protocol/ChunkRadiusUpdatedPacket.hpp>
 #include <bedrock/protocol/ClientMovementPredictionSyncPacket.hpp>
 #include <bedrock/protocol/ClientboundDataStorePacket.hpp>
 #include <bedrock/protocol/ClientboundUpdateSoundDataPacket.hpp>
+#include <bedrock/protocol/CommandRequestPacket.hpp>
 #include <bedrock/protocol/ContainerClosePacket.hpp>
 #include <bedrock/protocol/ContainerOpenPacket.hpp>
 #include <bedrock/protocol/CraftingDataPacket.hpp>
 #include <bedrock/protocol/EditorNetworkPacket.hpp>
+#include <bedrock/protocol/GraphicsOverrideParameterPacket.hpp>
 #include <bedrock/protocol/InteractPacket.hpp>
 #include <bedrock/protocol/InventoryTransactionPacket.hpp>
 #include <bedrock/protocol/ItemStackRequestPacket.hpp>
+#include <bedrock/protocol/ItemStackResponsePacket.hpp>
+#include <bedrock/protocol/LabTablePacket.hpp>
 #include <bedrock/protocol/LegacyTelemetryEventPacket.hpp>
+#include <bedrock/protocol/LevelEventGenericPacket.hpp>
 #include <bedrock/protocol/LevelEventPacket.hpp>
 #include <bedrock/protocol/LoginPacket.hpp>
 #include <bedrock/protocol/MobEffectPacket.hpp>
+#include <bedrock/protocol/ModalFormResponsePacket.hpp>
 #include <bedrock/protocol/MovePlayerPacket.hpp>
 #include <bedrock/protocol/MovementEffectPacket.hpp>
+#include <bedrock/protocol/NetworkSettingsPacket.hpp>
 #include <bedrock/protocol/NetworkStackLatencyPacket.hpp>
 #include <bedrock/protocol/PacketIds.hpp>
 #include <bedrock/protocol/PacketViolationWarningPacket.hpp>
@@ -42,6 +51,7 @@
 #include <bedrock/protocol/TextPacket.hpp>
 #include <bedrock/protocol/TransferPacket.hpp>
 #include <bedrock/protocol/UpdateBlockSyncedPacket.hpp>
+#include <bedrock/protocol/UpdatePlayerGameTypePacket.hpp>
 #include <bedrock/protocol/io/BinaryStream.hpp>
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
 #include <bedrock/protocol/pool/PacketPool.hpp>
@@ -68,6 +78,9 @@
 #include <bedrock/protocol/types/recipe/MolangItemDescriptor.hpp>
 #include <bedrock/protocol/types/recipe/StringIdMetaItemDescriptor.hpp>
 #include <bedrock/protocol/types/recipe/TagItemDescriptor.hpp>
+#include <bedrock/protocol/types/skin/SkinAnimation.hpp>
+#include <bedrock/protocol/types/skin/SkinData.hpp>
+#include <bedrock/protocol/types/skin/SkinImage.hpp>
 
 #include "GeneratedPacketCoverage.hpp"
 
@@ -540,6 +553,14 @@ void verifyGophertunnelRoundtrip(std::string_view name, std::string_view hex) {
     verifyExactRoundtrip<TPacket>(name, fromHex(hex));
 }
 
+template <typename TValue>
+void verifyReadRejected(std::string_view name, const std::string& raw) {
+    ReadOnlyBinaryStream input(raw);
+    TValue value{};
+    value.read(input);
+    expect(input.hasOverflowed(), std::string(name) + ": accepted invalid payload");
+}
+
 void testGophertunnelParity() {
     // Bedrock 1.26.70, protocol 2259. Only parameterized text carries Queue.
     verifyGophertunnelRoundtrip<TextPacket>("Raw", "000000026869000000");
@@ -568,7 +589,7 @@ void testGophertunnelParity() {
         "0a0000204100008c420000a041000070410000b4420000b4420001000064");
     verifyGophertunnelRoundtrip<ItemStackRequestPacket>(
         "ItemStackRequest",
-        "0102020a0c37010000040d0032000000001c0000000000000000000000");
+        "0101020a0c37010000040d0032000000001c0000000000000000000000");
     verifyGophertunnelRoundtrip<SubChunkPacket>(
         "SubChunk",
         "00000100000004000000feffffff0100000001010308010201011000000000000000000000000000000000100000000000000000000000000000000010000000000000000000000000000000001000000000000000000000000000000000100000000000000000000000000000000010000000000000000000000000000000001000000000000000000000000000000000100000000000000000000000000000000010000000000000000000000000000000001000000000000000000000000000000000100000000000000000000000000000000010000000000000000000000000000000001000000000000000000000000000000000100000000000000000000000000000000010000000000000000000000000000000001000000000000000000000000000000000000000");
@@ -882,6 +903,158 @@ void testStackRequestLimits() {
     }
 }
 
+void testProtocol2259EnumValues() {
+    const auto input = verifyExactRoundtrip<PlayerAuthInputPacket>(
+        "GamePadAndMouse", std::string(33, '\0') + binaryString({5}) + std::string(56, '\0'));
+    expect(input.inputMode == InputMode::GamePadAndMouse, "hybrid input mode changed");
+
+    for (uint8_t profile : {0, 1, 2}) {
+        const auto network = verifyExactRoundtrip<NetworkSettingsPacket>(
+            "no compression", fromHex("0001ffff000000000000") + binaryString({profile}));
+        expect(network.compressionAlgorithm == CompressionAlgorithm::None &&
+               static_cast<uint16_t>(network.compressionAlgorithm) == 65535, "incorrect uncompressed mode");
+    }
+
+    const auto animate = verifyExactRoundtrip<AnimatePacket>("NoAction", fromHex("00f228000000000000"));
+    expect(animate.action == AnimatePacket::Action::NoAction, "no-op animation became a swing");
+
+    const auto game = verifyExactRoundtrip<SetPlayerGameTypePacket>("undefined game mode", fromHex("01"));
+    expect(game.gamemode == GameMode::Undefined, "undefined game mode became survival");
+    const auto update = verifyExactRoundtrip<UpdatePlayerGameTypePacket>(
+        "update undefined game mode", fromHex("01c801808080808001"));
+    expect(update.gameMode == GameMode::Undefined, "updated undefined game mode became survival");
+
+    const auto reaction = verifyExactRoundtrip<LabTablePacket>("large smoke reaction", fromHex("01eb06c801b8170c"));
+    expect(static_cast<uint8_t>(reaction.reactionType) == 12, "LabTable discarded reaction 12");
+    for (uint8_t type : {49, 50, 51}) {
+        const auto graphics = verifyExactRoundtrip<GraphicsOverrideParameterPacket>(
+            "graphics parameter", fromHex("000000106d696e6563726166743a706c61696e7300") + binaryString({type, 1}));
+        expect(static_cast<uint8_t>(graphics.parameterType) == type, "graphics parameter changed");
+    }
+}
+
+void testSkinImageDimensionsAndPayload() {
+    const auto raw = fromHex("0200000001000000080011223344556677");
+    auto image = verifyExactRoundtrip<SkinImage>("2x1 skin image", raw);
+    expect(image.width == 2 && image.height == 1, "skin dimensions were transposed");
+    expect(image.data == fromHex("0011223344556677"), "skin pixels changed");
+    verifyExactRoundtrip<SkinImage>("empty image", std::string(9, '\0'));
+
+    const auto animation = verifyExactRoundtrip<SkinAnimation>(
+        "skin animation None", raw + fromHex("000000803f00"));
+    expect(static_cast<uint8_t>(animation.type) == 0, "missing skin animation became a face animation");
+    for (const auto& malformed : {fromHex("02000000010000000700112233445566"),
+                                  fromHex("020000000100000009001122334455667788"), raw.substr(0, raw.size() - 1)}) {
+        verifyReadRejected<SkinImage>("invalid skin image length", malformed);
+    }
+
+    image.data.pop_back();
+    BinaryStream output;
+    bool rejected = false;
+    try {
+        image.write(output);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    expect(rejected, "wrote an invalid RGBA length");
+}
+
+void testInventorySlotResponses() {
+    const auto raw = fromHex("0100810401010c0001040701010a047465737401047465737400");
+    const auto packet = verifyExactRoundtrip<ItemStackResponsePacket>("distinct response slots", raw);
+    expect(packet.responses.size() == 1 && packet.responses.front()->containerInfos &&
+           packet.responses.front()->containerInfos->size() == 1, "missing container response");
+    const auto& slots = packet.responses.front()->containerInfos->front()->slots;
+    expect(slots.size() == 1 && slots.front()->requestedSlot == 4 && slots.front()->slot == 7,
+           "response confused the requested and actual slots");
+
+    const auto slot = fromHex("0100810401010c0001040401010a0474657374010474657374");
+    for (int32_t limit : {-32768, 32767})
+        verifyExactRoundtrip<ItemStackResponsePacket>("durability at limit", slot + encodeSignedVarInt(limit));
+
+    for (int32_t invalid : {-32769, 32768})
+        verifyReadRejected<ItemStackResponsePacket>("invalid durability", slot + encodeSignedVarInt(invalid));
+
+    verifyExactRoundtrip<ItemStackResponsePacket>("success without containers", fromHex("01000100"));
+    verifyReadRejected<ItemStackResponsePacket>("error with containers", fromHex("0101010100"));
+    verifyReadRejected<ItemStackResponsePacket>(
+        "nonempty slot without a stack ID", fromHex("0100810401010c000104040100047465737401047465737400"));
+    verifyReadRejected<ItemStackResponsePacket>(
+        "empty slot with a stack ID", fromHex("0100810401010c0001040400010a047465737401047465737400"));
+}
+
+void testProtocol2259Validation() {
+    const auto swap = fromHex("0102020c000a100000000c00040000000000ffffffff");
+    for (int32_t invalid : {0, 1, -2, 2}) {
+        verifyReadRejected<ItemStackRequestPacket>(
+            "invalid stack request ID", binaryString({1}) + encodeSignedVarInt(invalid) + swap);
+    }
+
+    verifyReadRejected<ItemStackRequestPacket>("zero recipe ID", fromHex("0101010a0c000100ffffffff"));
+    verifyReadRejected<ItemStackRequestPacket>(
+        "zero auto recipe ID", fromHex("0101010b0d00010101010f6d696e6563726166743a73746f6e6500010000ffffffff"));
+
+    const auto action = fromHex("000100000401000100000120020a000000000000000000000000000000000000");
+    auto transaction = fromHex("00000064");
+    for (int count = 0; count < 100; ++count)
+        transaction += action;
+
+    verifyExactRoundtrip<InventoryTransactionPacket>("100 transaction actions", transaction);
+    transaction[3] = 101;
+    transaction += action;
+    verifyReadRejected<InventoryTransactionPacket>("101 transaction actions", transaction);
+
+    const auto origin = fromHex("052f68656c7006706c61796572000102030405060708090a0b0c0d0e0f");
+    const auto commandTail = fromHex("070000000000000000066c6174657374");
+    verifyExactRoundtrip<CommandRequestPacket>(
+        "39-byte command request ID", origin + binaryString({39}) + std::string(39, 'a') + commandTail);
+    verifyReadRejected<CommandRequestPacket>(
+        "40-byte command request ID", origin + binaryString({40}) + std::string(40, 'a') + commandTail);
+    verifyReadRejected<ModalFormResponsePacket>("invalid form JSON", fromHex("05010378797a00"));
+    verifyReadRejected<AvailableActorIdentifiersPacket>("missing idlist", fromHex("0a0000"));
+
+    const auto emptySkinFields = std::string(38, '\0') + fromHex("05556e73657400");
+    verifyExactRoundtrip<SkinData>("unset appearance JSON", emptySkinFields);
+    verifyReadRejected<SkinData>("invalid appearance resource patch",
+                                fromHex("00026162") + emptySkinFields.substr(2));
+}
+
+void testNetworkNbtKeyOrder() {
+    auto block = verifyExactRoundtrip<BlockActorDataPacket>(
+        "NBT key order in block actor data", fromHex("0778580a0003017a0e030161b20100"));
+    expect(block.nbt && block.nbt->get<IntTag>("z"), "missing NBT key z");
+    block.nbt->get<IntTag>("z")->value = 8;
+    BinaryStream changed;
+    block.write(changed);
+    expect(changed.getBuffer() == fromHex("0778580a0003017a10030161b20100"), "NBT edit changed key order");
+
+    CompoundTag copy;
+    copy = *block.nbt;
+    copy.value.erase("a");
+    copy.set("b", std::make_unique<IntTag>(3));
+    BinaryStream modified;
+    NetworkNbtSerializer::write(modified, copy);
+    expect(modified.getBuffer() == fromHex("0a0003017a100301620600"), "NBT copy lost edits or reordered keys");
+    expect(block.nbt->get<IntTag>("a") != nullptr, "NBT copy mutated the original");
+
+    verifyExactRoundtrip<AvailableActorIdentifiersPacket>(
+        "NBT key order in actor identifiers", fromHex("0a0003017a0e090669646c6973740a0000"));
+    for (const auto& hex : {"d41f03017a0e030161b20100", "d41f03017a0e030161b201", "d41f"}) {
+        verifyExactRoundtrip<LevelEventGenericPacket>("NBT event termination", fromHex(hex));
+    }
+
+    const auto truncated = fromHex("d41f03017a80");
+    ReadOnlyBinaryStream input(truncated);
+    LevelEventGenericPacket packet{};
+    bool rejected = false;
+    try {
+        packet.read(input);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    expect(rejected || input.hasOverflowed(), "accepted a truncated event NBT value");
+}
+
 } // namespace
 
 int main() {
@@ -909,6 +1082,11 @@ int main() {
         testInputFlagOrder();
         testProtocol2259Payloads();
         testStackRequestLimits();
+        testProtocol2259EnumValues();
+        testSkinImageDimensionsAndPayload();
+        testInventorySlotResponses();
+        testProtocol2259Validation();
+        testNetworkNbtKeyOrder();
         testGophertunnelParity();
     } catch (const std::exception& exception) {
         std::cerr << "protocol tests failed: " << exception.what() << '\n';

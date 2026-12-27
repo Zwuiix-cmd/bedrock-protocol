@@ -4,9 +4,9 @@
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <cstdint>
-#include <exception>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 #include <bedrock/protocol/types/inventory/stackresponse/ItemStackResponseContainerInfo.hpp>
@@ -99,27 +99,37 @@ public:
         result(resultValue),
         requestId(requestIdValue),
         containerInfos(containerInfosValue) {
-		if ((result != Result::Ok) && containerInfos.has_value()) {
-			throw std::exception{};
-		}
+        this->validateContainers();
     }
 
     virtual void read(ReadOnlyBinaryStream& stream) {
         this->result = static_cast<Result>(stream.readUnsignedByte().value_or(static_cast<uint8_t>(Result::Error)));
-        requestId = stream.readVarInt().value_or(0);
-        containerInfos = stream.readOptional([&]() {
+        this->requestId = stream.readVarInt().value_or(0);
+        this->containerInfos = stream.readOptional([&]() {
+            if (this->result != Result::Ok) {
+                stream.markOverflowed();
+                return std::vector<std::shared_ptr<ItemStackResponseContainerInfo>>{};
+            }
+
             return stream.readObjectList<ItemStackResponseContainerInfo>();
         });
     }
 
     virtual void write(BinaryStream& stream) const {
-		stream.writeUnsignedByte(magic_enum::enum_integer(result));
-		stream.writeVarInt(requestId);
-		stream.writeOptional(containerInfos, [&](const auto& list) {
-			stream.writeList(list, [&](const auto& v) {
-				v->write(stream);
-			});
-		});
+        this->validateContainers();
+        stream.writeUnsignedByte(magic_enum::enum_integer(this->result));
+        stream.writeVarInt(this->requestId);
+        stream.writeOptional(this->containerInfos, [&](const auto& list) {
+            stream.writeList(list, [&](const auto& container) {
+                container->write(stream);
+            });
+        });
+    }
+
+private:
+    void validateContainers() const {
+        if (this->result != Result::Ok && this->containerInfos.has_value())
+            throw std::invalid_argument("A failed item stack response cannot contain container data");
     }
 };
 

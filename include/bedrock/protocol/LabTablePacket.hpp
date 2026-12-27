@@ -124,9 +124,25 @@ public:
         Reset = 2,
     };
 
+    enum class Reaction : uint8_t {
+        None = 0,
+        IceBomb = 1,
+        Bleach = 2,
+        ElephantToothpaste = 3,
+        Fertilizer = 4,
+        HeatBlock = 5,
+        MagnesiumSalts = 6,
+        MiscFire = 7,
+        MiscExplosion = 8,
+        MiscLava = 9,
+        MiscMystical = 10,
+        MiscSmoke = 11,
+        MiscLargeSmoke = 12,
+    };
+
     Type actionType;
     glm::ivec3 blockPosition;
-    Type reactionType;
+    Reaction reactionType;
 
 public:
     std::string_view getName() override {
@@ -138,9 +154,7 @@ public:
 			stream.readUnsignedByte().value_or(0)
 		).value_or(Type::StartCombine);
 		blockPosition = stream.readSignedBlockPos().value_or(glm::ivec3(0));
-		reactionType = magic_enum::enum_cast<Type>(
-			stream.readUnsignedByte().value_or(0)
-		).value_or(Type::StartCombine);
+        this->reactionType = static_cast<Reaction>(stream.readUnsignedByte().value_or(0));
     }
 
     void write(BinaryStream& stream) override {

@@ -3,7 +3,9 @@
 #include <bedrock/protocol/io/BinaryStream.hpp>
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -41,6 +43,9 @@ public:
     virtual void read(ReadOnlyBinaryStream& stream);
 
     virtual void write(BinaryStream& stream) const;
+
+private:
+    static constexpr std::size_t MaxRequestIdLength = 39;
 };
 
 } // namespace bedrock::protocol
@@ -79,11 +84,20 @@ inline void CommandOriginData::read(ReadOnlyBinaryStream& stream) {
             std::string_view(typeRaw)
         ).value_or(Type::Player);
         this->uuid = stream.readUUID().value_or("");
-        this->requestId = stream.readString().value_or("");
+        const auto requestId = stream.readStringView();
+        if (!requestId || requestId->size() > MaxRequestIdLength) {
+            stream.markOverflowed();
+            return;
+        }
+
+        this->requestId.assign(*requestId);
         this->playerActorUniqueId = stream.readLong().value_or(0);
 }
 
 inline void CommandOriginData::write(BinaryStream& stream) const {
+        if (this->requestId.size() > MaxRequestIdLength)
+            throw std::invalid_argument("Command request ID exceeds 39 bytes");
+
         stream.writeString(magic_enum::enum_name(type));
         stream.writeUUID(this->uuid);
         stream.writeString(this->requestId);

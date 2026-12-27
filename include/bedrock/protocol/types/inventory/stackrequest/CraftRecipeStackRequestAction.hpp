@@ -3,6 +3,7 @@
 #include <bedrock/protocol/io/BinaryStream.hpp>
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
 #include <cstdint>
+#include <stdexcept>
 
 #include <bedrock/protocol/types/inventory/stackrequest/ItemStackRequestAction.hpp>
 namespace bedrock::protocol {
@@ -22,13 +23,21 @@ public:
     int32_t getTypeId() const override { return static_cast<int32_t>(ID); }
 
     void read(ReadOnlyBinaryStream& stream) override {
-        recipeId = stream.readUnsignedVarInt().value_or(0);
-        repetitions = stream.readUnsignedByte().value_or(0);
+        this->recipeId = stream.readUnsignedVarInt().value_or(0);
+        if (this->recipeId == 0) {
+            stream.markOverflowed();
+            return;
+        }
+
+        this->repetitions = stream.readUnsignedByte().value_or(0);
     }
 
     void write(BinaryStream& stream) const override {
-		stream.writeUnsignedVarInt(recipeId);
-		stream.writeUnsignedByte(repetitions);
+        if (this->recipeId == 0)
+            throw std::invalid_argument("Craft recipe network ID cannot be zero");
+
+        stream.writeUnsignedVarInt(this->recipeId);
+        stream.writeUnsignedByte(this->repetitions);
     }
 };
 

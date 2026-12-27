@@ -4,7 +4,7 @@
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
+#include <stdexcept>
 #include <string>
 
 namespace bedrock::protocol {
@@ -12,32 +12,47 @@ namespace bedrock::protocol {
 
 class SkinImage {
 public:
-    uint32_t height;
-    uint32_t width;
+    uint32_t height = 0;
+    uint32_t width = 0;
     std::string data;
 
     SkinImage() = default;
-    explicit SkinImage(const uint32_t& heightValue, const uint32_t& widthValue, const std::string& dataValue) : height(heightValue), width(widthValue), data(dataValue) {
-		int64_t expected{};
-		std::size_t actual{};
-		if ((heightValue < 0) || (widthValue < 0)) {
-			throw std::exception{};
-		}
-		if ((expected = ((heightValue * widthValue) * 4)) != (actual = dataValue.size())) {
-			throw std::exception{};
-		}
+    explicit SkinImage(const uint32_t& heightValue, const uint32_t& widthValue, const std::string& dataValue)
+        : height(heightValue), width(widthValue) {
+        if (!this->hasValidSize(dataValue.size()))
+            throw std::invalid_argument("Invalid skin image dimensions or RGBA length");
+
+        this->data = dataValue;
     }
 
     virtual void read(ReadOnlyBinaryStream& stream) {
-        height = stream.readUnsignedInt().value_or(0);
-        width = stream.readUnsignedInt().value_or(0);
-        data = stream.readString().value_or("");
+        this->width = stream.readUnsignedInt().value_or(0);
+        this->height = stream.readUnsignedInt().value_or(0);
+        const auto pixels = stream.readStringView();
+        if (!pixels || !this->hasValidSize(pixels->size())) {
+            stream.markOverflowed();
+            return;
+        }
+
+        this->data.assign(*pixels);
     }
 
     virtual void write(BinaryStream& stream) const {
-        stream.writeUnsignedInt(height);
-        stream.writeUnsignedInt(width);
-        stream.writeString(data);
+        if (!this->hasValidSize(this->data.size()))
+            throw std::invalid_argument("Invalid skin image dimensions or RGBA length");
+
+        stream.writeUnsignedInt(this->width);
+        stream.writeUnsignedInt(this->height);
+        stream.writeString(this->data);
+    }
+
+private:
+    [[nodiscard]] bool hasValidSize(std::size_t size) const noexcept {
+        if (this->width > 4096 || this->height > 4096)
+            return false;
+
+        const auto rgbaSize = static_cast<std::size_t>(this->width) * this->height * 4;
+        return size == rgbaSize;
     }
 };
 

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include <bedrock/protocol/types/inventory/stackrequest/DeprecatedCraftingResultsEntry.hpp>
@@ -29,31 +30,35 @@ public:
         iterations(iterationsValue) {}
 
     static std::shared_ptr<DeprecatedCraftingResultsStackRequestAction> create(ReadOnlyBinaryStream& stream) {
-		auto results = std::vector<std::shared_ptr<DeprecatedCraftingResultsEntry>>();
-		auto resultsCount = stream.readUnsignedVarInt().value_or(0);
-		const bool resultsCountAvailable = stream.canReadCollection(resultsCount);
-		for (std::size_t i = 0; i < resultsCount && resultsCountAvailable && !stream.hasOverflowed(); ++i) {
-		    results.push_back(stream.readObject<DeprecatedCraftingResultsEntry>());
-		}
-		auto iterations = stream.readUnsignedByte().value_or(0);
-		return std::make_shared<DeprecatedCraftingResultsStackRequestAction>(results, static_cast<int32_t>(iterations));
+        auto action = std::make_shared<DeprecatedCraftingResultsStackRequestAction>();
+        action->read(stream);
+        return action;
     }
 
     int32_t getTypeId() const override { return static_cast<int32_t>(ID); }
 
     void read(ReadOnlyBinaryStream& stream) override {
-        auto decoded = create(stream);
-        if (decoded) {
-            *this = *decoded;
-        }
+        this->results = stream.readList([&]() {
+            auto result = stream.readObject<DeprecatedCraftingResultsEntry>();
+            if (!result || !isValidItemCount(result->count))
+                stream.markOverflowed();
+
+            return result;
+        }, UINT32_MAX, 1);
+        if (stream.hasOverflowed())
+            return;
+
+        this->iterations = readCount(stream, Count::Crafts);
     }
 
     void write(BinaryStream& stream) const override {
-		stream.writeUnsignedVarInt(results.size());
-		for (const auto& result : results) {
-			result->write(stream);
-		}
-		stream.writeUnsignedByte(iterations);
+        stream.writeList(this->results, [&](const auto& result) {
+            if (!result || !isValidItemCount(result->count))
+                throw std::invalid_argument("Invalid crafting result stack");
+
+            result->write(stream);
+        }, UINT32_MAX, 1);
+        writeCount(stream, this->iterations, Count::Crafts);
     }
 };
 

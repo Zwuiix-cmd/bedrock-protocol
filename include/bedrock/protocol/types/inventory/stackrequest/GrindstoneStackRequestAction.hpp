@@ -24,13 +24,13 @@ public:
 
     void read(ReadOnlyBinaryStream& stream) override {
         recipeId = stream.readUnsignedInt().value_or(0);
-        this->repetitions = stream.readUnsignedByte().value_or(0);
+        this->repetitions = readCount(stream, Count::Crafts);
         this->repairCost = stream.readVarInt().value_or(0);
     }
 
     void write(BinaryStream& stream) const override {
 		stream.writeUnsignedInt(recipeId);
-		stream.writeUnsignedByte(repetitions);
+        writeCount(stream, this->repetitions, Count::Crafts);
 		stream.writeVarInt(repairCost);
     }
 };

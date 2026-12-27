@@ -71,10 +71,12 @@ public:
         }
         readDescriptor(stream, static_cast<ItemDescriptorType>(type), true);
         count = stream.readUnsignedShort().value_or(0);
+        if (this->count == 0)
+            stream.markOverflowed();
     }
 
     void writeStackRequest(BinaryStream& stream) const {
-        if (count < 0 || count > UINT16_MAX) {
+        if (count < 1 || count > UINT16_MAX) {
             throw std::out_of_range("Stack request ingredient count is out of range");
         }
         const auto type = magic_enum::enum_integer(descriptorType());

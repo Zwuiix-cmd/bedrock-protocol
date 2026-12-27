@@ -3,6 +3,7 @@
 #include <bedrock/protocol/io/BinaryStream.hpp>
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
 #include <cstdint>
+#include <stdexcept>
 
 #include <bedrock/protocol/types/inventory/stackrequest/ItemStackRequestAction.hpp>
 namespace bedrock::protocol {
@@ -24,11 +25,22 @@ public:
     void read(ReadOnlyBinaryStream& stream) override {
         primaryEffectId = stream.readVarInt().value_or(0);
         secondaryEffectId = stream.readVarInt().value_or(0);
+        if (!this->validEffects())
+            stream.markOverflowed();
     }
 
     void write(BinaryStream& stream) const override {
-		stream.writeVarInt(primaryEffectId);
-		stream.writeVarInt(secondaryEffectId);
+        if (!this->validEffects())
+            throw std::invalid_argument("Invalid beacon effect ID");
+
+        stream.writeVarInt(this->primaryEffectId);
+        stream.writeVarInt(this->secondaryEffectId);
+    }
+
+private:
+    [[nodiscard]] bool validEffects() const noexcept {
+        return this->primaryEffectId >= 0 && this->primaryEffectId <= 38 &&
+               this->secondaryEffectId >= 0 && this->secondaryEffectId <= 38;
     }
 };
 

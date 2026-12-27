@@ -24,12 +24,12 @@ public:
 
     void read(ReadOnlyBinaryStream& stream) override {
         patternId = stream.readString().value_or("");
-        repetitions = stream.readUnsignedByte().value_or(0);
+        this->repetitions = readCount(stream, Count::Crafts);
     }
 
     void write(BinaryStream& stream) const override {
 		stream.writeString(patternId);
-		stream.writeUnsignedByte(repetitions);
+        writeCount(stream, this->repetitions, Count::Crafts);
     }
 };
 

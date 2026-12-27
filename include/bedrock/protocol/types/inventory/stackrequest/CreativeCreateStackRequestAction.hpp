@@ -22,13 +22,16 @@ public:
     int32_t getTypeId() const override { return static_cast<int32_t>(ID); }
 
     void read(ReadOnlyBinaryStream& stream) override {
-        creativeItemId = stream.readUnsignedVarInt().value_or(0);
-        repetitions = stream.readUnsignedByte().value_or(0);
+        this->creativeItemId = readCraftId(stream);
+        if (stream.hasOverflowed())
+            return;
+
+        this->repetitions = readCount(stream, Count::Crafts);
     }
 
     void write(BinaryStream& stream) const override {
-		stream.writeUnsignedVarInt(creativeItemId);
-		stream.writeUnsignedByte(repetitions);
+        writeCraftId(stream, this->creativeItemId);
+        writeCount(stream, this->repetitions, Count::Crafts);
     }
 };
 

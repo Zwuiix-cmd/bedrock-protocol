@@ -70,10 +70,15 @@
 #include <bedrock/protocol/types/inventory/ReleaseItemTransactionData.hpp>
 #include <bedrock/protocol/types/inventory/UseItemOnEntityTransactionData.hpp>
 #include <bedrock/protocol/types/inventory/UseItemTransactionData.hpp>
+#include <bedrock/protocol/types/inventory/stackrequest/BeaconPaymentStackRequestAction.hpp>
+#include <bedrock/protocol/types/inventory/stackrequest/CraftReservedStackRequestAction.hpp>
+#include <bedrock/protocol/types/inventory/stackrequest/CreativeCreateStackRequestAction.hpp>
 #include <bedrock/protocol/types/inventory/stackrequest/DeprecatedCraftingResultsEntry.hpp>
+#include <bedrock/protocol/types/inventory/stackrequest/DeprecatedCraftingResultsStackRequestAction.hpp>
 #include <bedrock/protocol/types/inventory/stackrequest/GrindstoneStackRequestAction.hpp>
 #include <bedrock/protocol/types/inventory/stackrequest/ItemStackRequest.hpp>
 #include <bedrock/protocol/types/inventory/stackrequest/LabTableCombineStackRequestAction.hpp>
+#include <bedrock/protocol/types/inventory/stackrequest/TakeStackRequestAction.hpp>
 #include <bedrock/protocol/types/inventory/stackresponse/ItemStackResponse.hpp>
 #include <bedrock/protocol/types/recipe/MolangItemDescriptor.hpp>
 #include <bedrock/protocol/types/recipe/StringIdMetaItemDescriptor.hpp>
@@ -1055,6 +1060,115 @@ void testNetworkNbtKeyOrder() {
     expect(rejected || input.hasOverflowed(), "accepted a truncated event NBT value");
 }
 
+void testStackRequestActionLimits() {
+    const auto verifyByteLimits = [](std::string_view name, std::string_view hex, std::size_t offset, uint8_t maximum) {
+        auto raw = fromHex(hex);
+        for (auto quantity : {uint8_t{1}, maximum}) {
+            raw.at(offset) = static_cast<char>(quantity);
+            verifyExactRoundtrip<ItemStackRequestPacket>(name, raw);
+        }
+
+        raw.at(offset) = 0;
+        verifyReadRejected<ItemStackRequestPacket>(name, raw);
+        if (maximum != std::numeric_limits<uint8_t>::max()) {
+            raw.at(offset) = static_cast<char>(maximum + 1);
+            verifyReadRejected<ItemStackRequestPacket>(name, raw);
+        }
+    };
+    const auto rejectWrite = [](std::string_view name, auto&& value) {
+        BinaryStream output;
+        try {
+            value.write(output);
+        } catch (const std::logic_error&) {
+            return;
+        }
+        expect(false, std::string(name) + ": wrote invalid payload");
+    };
+
+    const std::string_view take = "0101010000010c000a100000000c00040000000000ffffffff";
+    verifyByteLimits("take quantity", take, 5, 64);
+    verifyByteLimits("place quantity", "0101010101010c000a100000000c00040000000000ffffffff", 5, 64);
+    verifyByteLimits("drop quantity", "0101010303010c000a100000000000ffffffff", 5, 64);
+    verifyByteLimits("destroy quantity", "0101010404010c000a1000000000ffffffff", 5, 64);
+    verifyByteLimits("consume quantity", "0101010505010c000a1000000000ffffffff", 5, 64);
+
+    const auto beaconPrefix = fromHex("010101080a");
+    const auto requestTail = fromHex("00ffffffff");
+    for (int32_t primary : {0, 38}) {
+        for (int32_t secondary : {0, 38}) {
+            verifyExactRoundtrip<ItemStackRequestPacket>(
+                "beacon effects",
+                beaconPrefix + encodeSignedVarInt(primary) + encodeSignedVarInt(secondary) + requestTail);
+        }
+    }
+
+    for (int32_t invalid : {-1, 39}) {
+        verifyReadRejected<ItemStackRequestPacket>(
+            "beacon primary effect", beaconPrefix + encodeSignedVarInt(invalid) + binaryString({0}) + requestTail);
+        verifyReadRejected<ItemStackRequestPacket>(
+            "beacon secondary effect", beaconPrefix + binaryString({0}) + encodeSignedVarInt(invalid) + requestTail);
+    }
+
+    const std::string_view craftAuto = "0101010b0de601010101010f6d696e6563726166743a73746f6e6500010000ffffffff";
+    const std::string_view craftResults =
+        "01010112140101010f6d696e6563726166743a73746f6e65000100020a000000000000000000000100ffffffff";
+    verifyByteLimits("craft recipe repetitions", "0101010a0ce6010100ffffffff", 7, 255);
+    verifyByteLimits("auto craft repetitions", craftAuto, 7, 255);
+    verifyByteLimits("creative repetitions", "0101010c0ec8010100ffffffff", 7, 255);
+    verifyByteLimits("grindstone repetitions", "0101010e10e6000000010600ffffffff", 9, 255);
+    verifyByteLimits("loom repetitions", "0101010f11067374726970650100ffffffff", 12, 255);
+    verifyByteLimits("disc press repetitions", "0101011012056d757369630100ffffffff", 11, 255);
+    verifyByteLimits("craft results iterations", craftResults, 39, 255);
+    verifyByteLimits("craft result quantity low byte", craftResults, 25, 64);
+
+    const auto unknownRecipe = fromHex("0101010d0f000000000000ffffffff");
+    verifyExactRoundtrip<ItemStackRequestPacket>("optional zero recipe ID", unknownRecipe);
+
+    verifyExactRoundtrip<ItemStackRequestPacket>("first creative ID", fromHex("0101010c0e010100ffffffff"));
+    verifyReadRejected<ItemStackRequestPacket>("zero creative ID", fromHex("0101010c0e000100ffffffff"));
+
+    const auto discPrefix = fromHex("0101011012");
+    const auto discTail = binaryString({1}) + requestTail;
+    verifyExactRoundtrip<ItemStackRequestPacket>(
+        "256-byte disc press name", discPrefix + fromHex("8002") + std::string(256, 'a') + discTail);
+    verifyReadRejected<ItemStackRequestPacket>(
+        "257-byte disc press name", discPrefix + fromHex("8102") + std::string(257, 'a') + discTail);
+
+    verifyReadRejected<ItemStackRequestPacket>("empty craft results", fromHex("0101011214000100ffffffff"));
+    auto oversizedResult = fromHex(craftResults);
+    oversizedResult.replace(25, 2, binaryString({0, 1}));
+    verifyReadRejected<ItemStackRequestPacket>("craft result quantity 256", oversizedResult);
+
+    auto ingredient = fromHex(craftAuto);
+    ingredient.replace(28, 2, binaryString({255, 255}));
+    verifyExactRoundtrip<ItemStackRequestPacket>("auto craft ingredient quantity 65535", ingredient);
+    ingredient.replace(28, 2, binaryString({0, 0}));
+    verifyReadRejected<ItemStackRequestPacket>("zero auto craft ingredient quantity", ingredient);
+
+    auto takePacket = verifyExactRoundtrip<ItemStackRequestPacket>("take action", fromHex(take));
+    auto* takeAction = dynamic_cast<TakeStackRequestAction*>(takePacket.requests.front()->actions.front().get());
+    expect(takeAction, "unexpected take action type");
+    takeAction->count = 64;
+    auto maximumTake = fromHex(take);
+    maximumTake.at(5) = 64;
+    BinaryStream takeOutput;
+    takePacket.write(takeOutput);
+    expect(takeOutput.getBuffer() == maximumTake, "wrong encoding at maximum take count");
+    takeAction->count = 65;
+    rejectWrite("take quantity 65", takePacket);
+
+    BeaconPaymentStackRequestAction beacon(0, 38);
+    BinaryStream beaconOutput;
+    beacon.write(beaconOutput);
+    expect(beaconOutput.getBuffer() == fromHex("004c"), "wrong encoding at maximum beacon effect");
+    beacon.secondaryEffectId = 39;
+    rejectWrite("beacon secondary effect 39", beacon);
+
+    rejectWrite("zero creative ID", CreativeCreateStackRequestAction(0, 1));
+    rejectWrite("257-byte disc press name", CraftReservedStackRequestAction(std::string(257, 'a'), 1));
+    rejectWrite("empty craft results", DeprecatedCraftingResultsStackRequestAction({}, 1));
+}
+
 } // namespace
 
 int main() {
@@ -1087,6 +1201,7 @@ int main() {
         testInventorySlotResponses();
         testProtocol2259Validation();
         testNetworkNbtKeyOrder();
+        testStackRequestActionLimits();
         testGophertunnelParity();
     } catch (const std::exception& exception) {
         std::cerr << "protocol tests failed: " << exception.what() << '\n';

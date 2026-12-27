@@ -128,12 +128,14 @@ public:
     }
 
     void read(ReadOnlyBinaryStream& stream) override {
-		update = std::make_shared<DataStoreUpdate>();
-		update->read(stream);
+        this->update = stream.readObject<DataStoreUpdate>();
     }
 
     void write(BinaryStream& stream) override {
-		update->write(stream);
+        if (!this->update)
+            throw std::invalid_argument("ServerboundDataStorePacket has no update");
+
+        this->update->write(stream);
     }
 };
 

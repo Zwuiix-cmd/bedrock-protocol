@@ -6,22 +6,31 @@
 #include <bedrock/protocol/BlockEventPacket.hpp>
 #include <bedrock/protocol/CameraInstructionPacket.hpp>
 #include <bedrock/protocol/ChunkRadiusUpdatedPacket.hpp>
+#include <bedrock/protocol/ClientMovementPredictionSyncPacket.hpp>
+#include <bedrock/protocol/ClientboundDataStorePacket.hpp>
+#include <bedrock/protocol/ClientboundUpdateSoundDataPacket.hpp>
 #include <bedrock/protocol/ContainerClosePacket.hpp>
 #include <bedrock/protocol/ContainerOpenPacket.hpp>
 #include <bedrock/protocol/CraftingDataPacket.hpp>
+#include <bedrock/protocol/EditorNetworkPacket.hpp>
 #include <bedrock/protocol/InteractPacket.hpp>
 #include <bedrock/protocol/InventoryTransactionPacket.hpp>
 #include <bedrock/protocol/ItemStackRequestPacket.hpp>
+#include <bedrock/protocol/LegacyTelemetryEventPacket.hpp>
 #include <bedrock/protocol/LevelEventPacket.hpp>
 #include <bedrock/protocol/LoginPacket.hpp>
 #include <bedrock/protocol/MobEffectPacket.hpp>
 #include <bedrock/protocol/MovePlayerPacket.hpp>
+#include <bedrock/protocol/MovementEffectPacket.hpp>
 #include <bedrock/protocol/NetworkStackLatencyPacket.hpp>
 #include <bedrock/protocol/PacketIds.hpp>
+#include <bedrock/protocol/PacketViolationWarningPacket.hpp>
 #include <bedrock/protocol/PlayerActionPacket.hpp>
 #include <bedrock/protocol/PlayerAuthInputPacket.hpp>
+#include <bedrock/protocol/PlayerVideoCapturePacket.hpp>
 #include <bedrock/protocol/PlaySoundPacket.hpp>
 #include <bedrock/protocol/RequestChunkRadiusPacket.hpp>
+#include <bedrock/protocol/ServerboundDataStorePacket.hpp>
 #include <bedrock/protocol/SetActorDataPacket.hpp>
 #include <bedrock/protocol/SetDifficultyPacket.hpp>
 #include <bedrock/protocol/SetHealthPacket.hpp>
@@ -36,16 +45,29 @@
 #include <bedrock/protocol/io/BinaryStream.hpp>
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
 #include <bedrock/protocol/pool/PacketPool.hpp>
+#include <bedrock/protocol/types/ItemInteractionData.hpp>
 #include <bedrock/protocol/types/MapInfoRequestPacketClientPixel.hpp>
 #include <bedrock/protocol/types/MobEffectIds.hpp>
+#include <bedrock/protocol/types/NetworkNbt.hpp>
+#include <bedrock/protocol/types/PlayerAuthInputFlags.hpp>
+#include <bedrock/protocol/types/command/CommandOriginData.hpp>
 #include <bedrock/protocol/types/inventory/InventoryTransactionChangedSlotsHack.hpp>
+#include <bedrock/protocol/types/inventory/ItemStackExtraData.hpp>
+#include <bedrock/protocol/types/inventory/ItemStackExtraDataShield.hpp>
 #include <bedrock/protocol/types/inventory/MismatchTransactionData.hpp>
+#include <bedrock/protocol/types/inventory/NetworkInventoryAction.hpp>
 #include <bedrock/protocol/types/inventory/NormalTransactionData.hpp>
 #include <bedrock/protocol/types/inventory/ReleaseItemTransactionData.hpp>
 #include <bedrock/protocol/types/inventory/UseItemOnEntityTransactionData.hpp>
 #include <bedrock/protocol/types/inventory/UseItemTransactionData.hpp>
+#include <bedrock/protocol/types/inventory/stackrequest/DeprecatedCraftingResultsEntry.hpp>
+#include <bedrock/protocol/types/inventory/stackrequest/GrindstoneStackRequestAction.hpp>
 #include <bedrock/protocol/types/inventory/stackrequest/ItemStackRequest.hpp>
+#include <bedrock/protocol/types/inventory/stackrequest/LabTableCombineStackRequestAction.hpp>
 #include <bedrock/protocol/types/inventory/stackresponse/ItemStackResponse.hpp>
+#include <bedrock/protocol/types/recipe/MolangItemDescriptor.hpp>
+#include <bedrock/protocol/types/recipe/StringIdMetaItemDescriptor.hpp>
+#include <bedrock/protocol/types/recipe/TagItemDescriptor.hpp>
 
 #include "GeneratedPacketCoverage.hpp"
 
@@ -56,9 +78,11 @@
 #include <iostream>
 #include <initializer_list>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 using namespace bedrock::protocol;
@@ -235,6 +259,7 @@ void testInventoryTransactionTypes() {
 void testStackRequestAndResponseIds() {
     ItemStackRequest request;
     request.requestId = -1;
+    request.actions.push_back(std::make_shared<LabTableCombineStackRequestAction>());
     request.filterStringCause = 0;
 
     BinaryStream requestOutput;
@@ -497,18 +522,22 @@ std::string fromHex(std::string_view hex) {
     return out;
 }
 
-template <typename TPacket>
-void verifyGophertunnelRoundtrip(std::string_view name, std::string_view hex) {
-    const auto raw = fromHex(hex);
+template <typename TValue>
+TValue verifyExactRoundtrip(std::string_view name, const std::string& raw) {
     ReadOnlyBinaryStream input(raw);
-    TPacket packet;
-    packet.read(input);
-    expect(!input.hasOverflowed(), std::string(name) + ": overflowed while reading gophertunnel bytes");
-    expect(input.fullyRead(), std::string(name) + ": unread gophertunnel bytes");
+    TValue value{};
+    value.read(input);
+    expect(input.fullyRead(), std::string(name) + ": incomplete decode");
 
     BinaryStream output;
-    packet.write(output);
-    expect(output.getBuffer() == raw, std::string(name) + ": re-encoded bytes differ from gophertunnel");
+    value.write(output);
+    expect(output.getBuffer() == raw, std::string(name) + ": bytes changed");
+    return value;
+}
+
+template <typename TPacket>
+void verifyGophertunnelRoundtrip(std::string_view name, std::string_view hex) {
+    verifyExactRoundtrip<TPacket>(name, fromHex(hex));
 }
 
 void testGophertunnelParity() {
@@ -557,7 +586,7 @@ void testGophertunnelParity() {
     verifyGophertunnelRoundtrip<AnimatePacket>("Animate", "01050000000001046e6f6e6500");
     verifyGophertunnelRoundtrip<PlaySoundPacket>("PlaySound", "0a72616e646f6d2e6f72621020300000803f0000803f000000000000");
     verifyGophertunnelRoundtrip<StopSoundPacket>("StopSound", "0a72616e646f6d2e6f72620000");
-    verifyGophertunnelRoundtrip<TransferPacket>("Transfer", "10706c61792e6578616d706c652e636f6dbc4a0000");
+    verifyGophertunnelRoundtrip<TransferPacket>("Transfer", "10706c61792e6578616d706c652e636f6dbc4a000000");
     verifyGophertunnelRoundtrip<PlayerActionPacket>("PlayerAction", "0100148001141480011402");
     verifyGophertunnelRoundtrip<LevelEventPacket>("LevelEvent", "a21f00002041000080420000204102");
     verifyGophertunnelRoundtrip<BlockEventPacket>("BlockEvent", "148001140204");
@@ -595,6 +624,264 @@ void testPlaySoundCoordinates() {
     }
 }
 
+void testItemStackResponseResultCodes() {
+    for (uint8_t code = 0; code < 68; ++code) {
+        const auto response = verifyExactRoundtrip<ItemStackResponse>(
+            "ItemStackResponse", binaryString({code, 0x01, 0x00}));
+        expect(static_cast<uint8_t>(response.result) == code, "item stack response result code was lost");
+        expect(response.requestId == -1, "item stack response request ID changed");
+        expect(!response.containerInfos.has_value(), "absent container list became engaged");
+    }
+}
+
+void testItemInteractionChangedSlots() {
+    const auto packet = makePacket(InventoryTransactionPacket::Type::UseItem);
+    BinaryStream transaction;
+    packet.trData->write(transaction);
+    const std::string tail = transaction.getBuffer();
+
+    const auto absent = verifyExactRoundtrip<ItemInteractionData>(
+        "ItemInteractionData absent", fromHex("0100") + tail);
+    expect(absent.requestId == -1 && !absent.requestChangedSlots, "absent changed slot list became engaged");
+
+    const auto empty = verifyExactRoundtrip<ItemInteractionData>(
+        "ItemInteractionData empty", fromHex("010100") + tail);
+    expect(empty.requestChangedSlots && empty.requestChangedSlots->empty(), "empty changed slot list was lost");
+
+    const auto single = verifyExactRoundtrip<ItemInteractionData>(
+        "ItemInteractionData one slot", fromHex("010101050201c8") + tail);
+    expect(single.requestChangedSlots && single.requestChangedSlots->size() == 1, "changed slot count changed");
+    const auto& slots = *single.requestChangedSlots->front();
+    expect(slots.containerId == 5, "changed slot container changed");
+    expect(slots.changedSlotIndexes == std::vector<uint8_t>({1, 200}), "changed slot indexes changed");
+}
+
+void testCommandOriginDataOrder() {
+    const auto origin = verifyExactRoundtrip<CommandOriginData>(
+        "CommandOriginData",
+        fromHex("0c636f6d6d616e64626c6f636b"
+                "7766554433221100ffeeddccbbaa9988"
+                "03726571"
+                "0807060504030201"));
+    expect(origin.type == CommandOriginData::Type::Block, "command origin type changed");
+    expect(origin.uuid == "00112233-4455-6677-8899-aabbccddeeff", "command origin UUID changed");
+    expect(origin.requestId == "req", "command origin request ID changed");
+    expect(origin.playerActorUniqueId == 0x0102030405060708LL, "command origin actor ID changed");
+}
+
+void testGrindstoneActionOrder() {
+    const auto action = verifyExactRoundtrip<GrindstoneStackRequestAction>(
+        "GrindstoneStackRequestAction", fromHex("040302010705"));
+    expect(action.recipeId == 0x01020304U, "grindstone recipe ID changed");
+    expect(action.repetitions == 7, "grindstone repetitions changed");
+    expect(action.repairCost == -3, "grindstone repair cost changed");
+}
+
+void testTodoInventorySource() {
+    // Source 99999, no window ID, no flags, slot 5, two empty item stacks.
+    const auto action = verifyExactRoundtrip<NetworkInventoryAction>(
+        "NetworkInventoryAction", fromHex("9f8d06000005" "0000000000000000" "0000000000000000"));
+    expect(action.sourceType == NetworkInventoryAction::Source::Todo, "Todo inventory source was lost");
+    expect(!action.windowId && !action.sourceFlags && action.inventorySlot == 5, "inventory action fields changed");
+}
+
+void testDeprecatedCraftingResultsDescriptors() {
+    // Descriptor, then count 0x0102, runtime ID 300, raw data "xy".
+    const std::string tail = fromHex("0201ac02027879");
+    auto decode = [&](std::string_view descriptor) {
+        const auto entry = verifyExactRoundtrip<DeprecatedCraftingResultsEntry>(
+            "DeprecatedCraftingResultsEntry", fromHex(descriptor) + tail);
+        expect(entry.count == 0x0102 && entry.blockRuntimeId == 300 && entry.rawExtraData == "xy",
+               "crafting result fields changed");
+        return entry.descriptor;
+    };
+
+    expect(std::holds_alternative<std::monostate>(decode("0000")), "empty descriptor changed");
+
+    const auto named = decode("010101610e");
+    const auto* stringId = std::get_if<std::shared_ptr<StringIdMetaItemDescriptor>>(&named);
+    expect(stringId && *stringId && (*stringId)->id == "a" && (*stringId)->meta == 7, "name descriptor changed");
+
+    const auto expression = decode("020201710c00");
+    const auto* molang = std::get_if<std::shared_ptr<MolangItemDescriptor>>(&expression);
+    expect(molang && *molang && (*molang)->molangExpression == "q" && (*molang)->molangVersion == 12,
+           "molang descriptor changed");
+
+    const auto tagged = decode("03030174");
+    const auto* tag = std::get_if<std::shared_ptr<TagItemDescriptor>>(&tagged);
+    expect(tag && *tag && (*tag)->tag == "t", "tag descriptor changed");
+}
+
+void testItemExtraData() {
+    const auto empty = verifyExactRoundtrip<ItemStackExtraData>("empty item data", std::string(10, '\0'));
+    expect(!empty.nbt && empty.canPlaceOn.empty() && empty.canDestroy.empty(), "empty item has extra data");
+
+    const auto raw = fromHex("ffff010a000003010069040302010901006c080100000001007800"
+                             "01000000050073746f6e65010000000400646972740807060504030201");
+    const auto shield = verifyExactRoundtrip<ItemStackExtraDataShield>("shield data", raw);
+    expect(shield.nbt && *shield.nbt, "missing shield compound");
+    const auto* number = (*shield.nbt)->get<IntTag>("i");
+    expect(number && number->value == 0x01020304, "item NBT did not use little-endian integers");
+    expect(shield.canPlaceOn == std::vector<std::string>{"stone"}, "lost placement blocks");
+    expect(shield.canDestroy == std::vector<std::string>{"dirt"}, "lost destruction blocks");
+    expect(shield.blockingTick == 0x0102030405060708LL, "misplaced shield tick");
+
+    for (const auto& invalid : {fromHex("0100"), fromHex("ffff02"), fromHex("ffff010a0000"),
+                                fromHex("000001000000050078"), raw.substr(0, raw.size() - 1)}) {
+        ReadOnlyBinaryStream input(invalid);
+        ItemStackExtraDataShield incomplete{};
+        incomplete.read(input);
+        expect(input.hasOverflowed(), "accepted invalid item data");
+    }
+
+    const auto network = fromHex("0a000301690600");
+    ReadOnlyBinaryStream input(network);
+    const auto tag = NetworkNbtSerializer::read(input);
+    expect(tag && input.fullyRead(), "network NBT stopped using variable lengths");
+    const auto* integer = tag->get<IntTag>("i");
+    expect(integer && integer->value == 3, "network NBT stopped using signed varints");
+    BinaryStream output;
+    NetworkNbtSerializer::write(output, tag);
+    expect(output.getBuffer() == network, "network NBT changed on write");
+
+    const auto arrays = fromHex("ffff010a0000070100610200000001ff0b01006201000000feffffff"
+                                "0c01006301000000080706050403020104010064080706050403020100"
+                                "0000000000000000");
+    verifyExactRoundtrip<ItemStackExtraData>("little-endian arrays and long", arrays);
+    std::string nested;
+    for (int level = 0; level < 514; ++level)
+        nested += fromHex("0a0000");
+
+    nested.append(514, '\0');
+    ReadOnlyBinaryStream deep(nested);
+    expect(!NetworkNbtSerializer::read(deep, NbtFormat::LittleEndian) && deep.hasOverflowed(),
+           "accepted item NBT beyond the nesting limit");
+}
+
+void testInputFlagOrder() {
+    const auto raw = fromHex("022814");
+    ReadOnlyBinaryStream input(raw);
+    PlayerAuthInputFlags flags;
+    flags.readList(input);
+    expect(input.fullyRead(), "incomplete input flag list");
+    BinaryStream output;
+    flags.writeList(output);
+    expect(output.getBuffer() == raw, "input flag order changed");
+
+    flags.removeFlag(InputData::Up);
+    flags.addFlag(InputData::JumpDown);
+    BinaryStream changed;
+    flags.writeList(changed);
+    expect(changed.getBuffer() == fromHex("022806"), "edited input flags lost their order");
+
+    for (const auto& invalid : {fromHex("022828"), fromHex("018401"), fromHex("0101"), fromHex("01")}) {
+        ReadOnlyBinaryStream badInput(invalid);
+        flags.readList(badInput);
+        expect(badInput.hasOverflowed(), "accepted invalid input flags");
+    }
+}
+
+void testProtocol2259Payloads() {
+    const auto transfer = verifyExactRoundtrip<TransferPacket>(
+        "transfer settings", fromHex("0161bc4a0000010154014201000143010000c03f"));
+    expect(transfer.uiOptions && transfer.uiOptions->titleText == "T" && transfer.uiOptions->bodyText == "B"
+               && transfer.uiOptions->titleVisible && !transfer.uiOptions->bodyVisible
+               && transfer.uiOptions->cancelButtonText == "C" && transfer.uiOptions->cancelButtonVisible
+               && transfer.uiOptions->cancelButtonDelaySeconds == 1.5F, "incorrect transfer settings");
+
+    const auto effect = verifyExactRoundtrip<MovementEffectPacket>("movement effect", fromHex("01040301"));
+    expect(effect.effectType == MovementEffectType::GeyserBoost && effect.duration == -2, "wrong effect encoding");
+
+    const auto warning = verifyExactRoundtrip<PacketViolationWarningPacket>("unknown violation", fromHex("01010000"));
+    expect(warning.type == PacketViolationWarningPacket::Type::Unknown
+               && warning.severity == PacketViolationWarningPacket::Severity::Unknown, "lost unknown warning fields");
+
+    const auto flags = std::string(18, static_cast<char>(0x80)) + fromHex("40") + std::string(50, '\0');
+    const auto sync = verifyExactRoundtrip<ClientMovementPredictionSyncPacket>("actor flags", flags);
+    expect(sync.flags.get(132), "lost last actor flag");
+
+    const auto editor = verifyExactRoundtrip<EditorNetworkPacket>("editor data", fromHex("010161020001"));
+    expect(editor.rawVariantName == "a" && editor.rawVariantData == fromHex("0001"), "editor payload changed");
+
+    const auto capture = verifyExactRoundtrip<PlayerVideoCapturePacket>(
+        "capture start", fromHex("001e0000000178001e0000000178"));
+    expect(capture.recording && capture.frameRate == 30 && capture.filePrefix == "x", "capture settings changed");
+    const auto stop = verifyExactRoundtrip<PlayerVideoCapturePacket>("capture stop", fromHex("0101"));
+    expect(!stop.recording && !stop.filePrefix && !stop.frameRate, "stop retained capture settings");
+
+    const auto sound = verifyExactRoundtrip<ClientboundUpdateSoundDataPacket>(
+        "sound fade", fromHex("01000000000000000303000000400000003f"));
+    expect(sound.event->duration == 2.0F && sound.event->targetVolume == 0.5F, "incorrect fade settings");
+    ReadOnlyBinaryStream mismatch(fromHex("01000000000000000304000000400000003f"));
+    ClientboundUpdateSoundDataPacket invalid{};
+    invalid.read(mismatch);
+    expect(mismatch.hasOverflowed(), "sound variant and event type may not differ");
+
+    const auto event = verifyExactRoundtrip<LegacyTelemetryEventPacket>("achievement", fromHex("0100010009"));
+    expect(event.actorUniqueId == -1 && event.usePlayerId && event.rawEventData == fromHex("09"), "wrong event");
+    verifyExactRoundtrip<LegacyTelemetryEventPacket>("scoreboard", fromHex("02360013016107"));
+    verifyExactRoundtrip<LegacyTelemetryEventPacket>("empty event", fromHex("02380015"));
+
+    const auto change = verifyExactRoundtrip<ClientboundDataStorePacket>(
+        "data store operations", fromHex("0300016101010100000001016202000000020178020163"));
+    expect(change.values.size() == 3 && change.values[1]->getTypeId() == 1, "incorrect data store operations");
+    const auto update = verifyExactRoundtrip<ServerboundDataStorePacket>(
+        "data store value", fromHex("016100000000000000f03f02000000"));
+    expect(update.update->name == "a" && update.update->updateCount == 2, "data store fields misplaced");
+}
+
+void testStackRequestLimits() {
+    auto request = std::make_shared<ItemStackRequest>();
+    request->requestId = -1;
+    request->filterStringCause = 0;
+    const auto action = std::make_shared<LabTableCombineStackRequestAction>();
+    request->actions.assign(100, action);
+    ItemStackRequestPacket packet;
+    packet.requests.push_back(request);
+    BinaryStream output;
+    packet.write(output);
+    const auto decoded = verifyExactRoundtrip<ItemStackRequestPacket>("100 actions", output.getBuffer());
+    expect(decoded.requests.size() == 1 && decoded.requests[0]->actions.size() == 100, "lost actions at limit");
+
+    const auto reject = [&]() {
+        BinaryStream invalid;
+        try {
+            packet.write(invalid);
+        } catch (const std::length_error&) {
+            return;
+        }
+        throw std::runtime_error("wrote an invalid stack request count");
+    };
+    request->actions.clear();
+    reject();
+    request->actions.assign(101, action);
+    reject();
+    request->actions.assign(1, action);
+    packet.requests.assign(100, request);
+    BinaryStream batch;
+    packet.write(batch);
+    verifyExactRoundtrip<ItemStackRequestPacket>("100 requests", batch.getBuffer());
+    packet.requests.push_back(request);
+    reject();
+    verifyExactRoundtrip<ItemStackRequestPacket>("empty batch", fromHex("00"));
+
+    const std::string authHeader(57, '\0');
+    for (const auto& invalid : {fromHex("000101000100"), fromHex("000001650100")}) {
+        ReadOnlyBinaryStream input(authHeader + invalid);
+        PlayerAuthInputPacket auth{};
+        auth.read(input);
+        expect(input.hasOverflowed() && input.position() == authHeader.size() + 4,
+               "invalid embedded actions were parsed as vehicle fields");
+    }
+
+    for (const auto& invalid : {fromHex("0101000000000000"), fromHex("010165") + std::string(202, '\0'),
+                                fromHex("65") + batch.getBuffer().substr(1)}) {
+        ReadOnlyBinaryStream input(invalid);
+        packet.read(input);
+        expect(input.hasOverflowed(), "accepted an invalid stack request count");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -612,6 +899,16 @@ int main() {
         testTypedPackets();
         testPacketPool();
         testPlaySoundCoordinates();
+        testItemStackResponseResultCodes();
+        testItemInteractionChangedSlots();
+        testCommandOriginDataOrder();
+        testGrindstoneActionOrder();
+        testTodoInventorySource();
+        testDeprecatedCraftingResultsDescriptors();
+        testItemExtraData();
+        testInputFlagOrder();
+        testProtocol2259Payloads();
+        testStackRequestLimits();
         testGophertunnelParity();
     } catch (const std::exception& exception) {
         std::cerr << "protocol tests failed: " << exception.what() << '\n';

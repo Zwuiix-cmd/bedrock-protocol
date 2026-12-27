@@ -1,11 +1,14 @@
 #pragma once
 
+#include <array>
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 
 #include <bedrock/protocol/io/BinaryStream.hpp>
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
+#include <bedrock/protocol/types/entity/EntityMetadataFlags.hpp>
 
 namespace bedrock::protocol {
 
@@ -76,13 +79,20 @@ enum class InputData : int {
     SneakReleasedRaw = 62,
     SneakPressedRaw = 63,
     SneakCurrentRaw = 64,
-    InternalUpdate = 65,
+    SwapOffhand = 65,
+    InternalUpdate = SwapOffhand,
 };
 
 struct PlayerAuthInputFlags {
     static constexpr std::size_t Count = 66;
-    static constexpr std::size_t MaxCount = 131;
+    static constexpr std::size_t MaxCount = static_cast<std::size_t>(EntityMetadataFlags::NumberOfFlags);
 
+private:
+    // The packet carries an ordered list. Membership still comes exclusively from flags.
+    std::array<uint8_t, Count> receivedOrder{};
+    std::size_t receivedCount = 0;
+
+public:
     std::size_t length = Count;
     std::bitset<MaxCount> flags;
 
@@ -123,6 +133,50 @@ struct PlayerAuthInputFlags {
         setFlag(flag, false);
     }
 
+    void readList(ReadOnlyBinaryStream& stream) {
+        this->flags.reset();
+        this->receivedCount = 0;
+        this->length = Count;
+        const auto count = stream.readUnsignedVarInt().value_or(0);
+        if (count > Count) {
+            stream.markOverflowed();
+            return;
+        }
+
+        for (uint32_t index = 0; index < count; ++index) {
+            const auto flag = stream.readVarInt();
+            if (!flag || *flag < 0 || static_cast<std::size_t>(*flag) >= Count || this->get(*flag)) {
+                stream.markOverflowed();
+                return;
+            }
+            this->set(*flag, true);
+            this->receivedOrder[this->receivedCount++] = static_cast<uint8_t>(*flag);
+        }
+    }
+
+    void writeList(BinaryStream& stream) const {
+        auto remaining = this->flags;
+        if ((remaining >> Count).any())
+            throw std::out_of_range("Unknown PlayerAuthInput flag");
+
+        stream.writeUnsignedVarInt(static_cast<uint32_t>(remaining.count()));
+        for (std::size_t index = 0; index < this->receivedCount; ++index) {
+            const auto flag = this->receivedOrder[index];
+            if (!remaining.test(flag))
+                continue;
+
+            stream.writeVarInt(flag);
+            remaining.reset(flag);
+        }
+        for (std::size_t index = 0; index < Count && remaining.any(); ++index) {
+            if (!remaining.test(index))
+                continue;
+
+            stream.writeVarInt(static_cast<int32_t>(index));
+            remaining.reset(index);
+        }
+    }
+
     void write(BinaryStream& stream) const {
         std::size_t highestBit = 0;
         bool anySet = false;
@@ -152,6 +206,7 @@ struct PlayerAuthInputFlags {
     }
 
     void read(ReadOnlyBinaryStream& stream) {
+        this->receivedCount = 0;
         flags.reset();
         for (std::size_t offset = 0; offset < length; offset += 7) {
             const uint8_t byte = static_cast<uint8_t>(stream.readByte().value_or(0));

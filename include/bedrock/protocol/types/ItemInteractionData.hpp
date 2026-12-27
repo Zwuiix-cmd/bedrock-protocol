@@ -30,7 +30,9 @@ public:
 
     virtual void read(ReadOnlyBinaryStream& stream) {
         requestId = stream.readVarInt().value_or(0);
-        requestChangedSlots = stream.readObjectList<InventoryTransactionChangedSlotsHack>();
+        this->requestChangedSlots = stream.readOptional([&]() {
+            return stream.readObjectList<InventoryTransactionChangedSlotsHack>();
+        });
         transactionData = std::make_shared<UseItemTransactionData>();
         transactionData->read(stream);
     }

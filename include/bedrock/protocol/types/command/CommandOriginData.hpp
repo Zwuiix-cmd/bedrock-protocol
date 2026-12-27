@@ -78,16 +78,16 @@ inline void CommandOriginData::read(ReadOnlyBinaryStream& stream) {
         type = magic_enum::enum_cast<Type>(
             std::string_view(typeRaw)
         ).value_or(Type::Player);
-        requestId = stream.readString().value_or("");
-        playerActorUniqueId = stream.readLong().value_or(0);
-        uuid = stream.readUUID().value_or("");
+        this->uuid = stream.readUUID().value_or("");
+        this->requestId = stream.readString().value_or("");
+        this->playerActorUniqueId = stream.readLong().value_or(0);
 }
 
 inline void CommandOriginData::write(BinaryStream& stream) const {
         stream.writeString(magic_enum::enum_name(type));
-        stream.writeString(requestId);
-        stream.writeLong(playerActorUniqueId);
-        stream.writeUUID(uuid);
+        stream.writeUUID(this->uuid);
+        stream.writeString(this->requestId);
+        stream.writeLong(this->playerActorUniqueId);
 }
 
 } // namespace bedrock::protocol

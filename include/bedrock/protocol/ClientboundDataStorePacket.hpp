@@ -128,28 +128,23 @@ public:
     }
 
     void read(ReadOnlyBinaryStream& stream) override {
-		auto valuesCount = stream.readUnsignedVarInt().value_or(0);
-		const bool valuesCountAvailable = stream.canReadCollection(valuesCount);
-		for (std::size_t i = 0; i < valuesCount && valuesCountAvailable && !stream.hasOverflowed(); ++i) {
-		    auto matchValue = stream.readUnsignedVarInt().value_or(0);
-		    if (matchValue == magic_enum::enum_integer(DataStoreOperationType::Update)) {
-		        values.push_back(stream.readObject<DataStoreUpdate>());
-		    } else if (matchValue == magic_enum::enum_integer(DataStoreOperationType::Change)) {
-		        values.push_back(stream.readObject<DataStoreChange>());
-		    } else if (matchValue == magic_enum::enum_integer(DataStoreOperationType::Removal)) {
-		        values.push_back(stream.readObject<DataStoreRemoval>());
-		    } else {
-		        throw std::exception{};
-		    }
-		}
+        this->values = stream.readList([&]() {
+            auto value = DataStoreOperation::create(stream);
+            if (!value)
+                stream.markOverflowed();
+
+            return value;
+        }, 500);
     }
 
     void write(BinaryStream& stream) override {
-		stream.writeUnsignedVarInt(values.size());
-		for (const auto& value : values) {
-			stream.writeUnsignedVarInt(value->getTypeId());
-			value->write(stream);
-		}
+        stream.writeList(this->values, [&](const auto& value) {
+            if (!value)
+                throw std::invalid_argument("ClientboundDataStorePacket has a null value");
+
+            stream.writeUnsignedVarInt(value->getTypeId());
+            value->write(stream);
+        }, 500);
     }
 };
 

@@ -139,7 +139,7 @@ enum class EntityMetadataFlags : uint8_t {
     UsesUniformAirDrag = 128,
     NameplateDepthTested = 129,
     NotPickableFromInside = 130,
-    NumberOfFlags = 131,
+    NumberOfFlags = 133,
 };
 
 } // namespace bedrock::protocol

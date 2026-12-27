@@ -4,6 +4,7 @@
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -68,7 +69,10 @@ public:
                 return std::shared_ptr<ItemStackRequestAction>{};
             }
             return ItemStackRequestAction::create(stream, type);
-        });
+        }, 100, 1);
+        if (stream.hasOverflowed())
+            return result;
+
         result->filterStrings = stream.readList([&]() {
             return stream.readString().value_or("");
         });
@@ -85,11 +89,15 @@ public:
 
     virtual void write(BinaryStream& stream) const {
 		stream.writeVarInt(requestId);
-		stream.writeList(actions, [&](const auto& action) {
-					stream.writeUnsignedVarInt(action->getTypeId());
-					stream.writeUnsignedByte(getInnerActionType(action->getTypeId()));
-					action->write(stream);
-				});
+        stream.writeList(this->actions, [&](const auto& action) {
+            if (!action)
+                throw std::invalid_argument("Missing item stack request action");
+
+            const auto type = action->getTypeId();
+            stream.writeUnsignedVarInt(type);
+            stream.writeUnsignedByte(getInnerActionType(type));
+            action->write(stream);
+        }, 100, 1);
 		stream.writeList(filterStrings, [&](const auto& value) {
 			stream.writeString(value);
 		});

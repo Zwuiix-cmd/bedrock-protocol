@@ -121,7 +121,7 @@ public:
 public:
     uint64_t actorRuntimeId;
     MovementEffectType effectType;
-    uint32_t duration;
+    int32_t duration;
     uint64_t tick;
 
 public:
@@ -131,17 +131,15 @@ public:
 
     void read(ReadOnlyBinaryStream& stream) override {
 		actorRuntimeId = stream.readActorRuntimeID().value_or(0);
-		effectType = magic_enum::enum_cast<MovementEffectType>(
-			stream.readUnsignedVarInt().value_or(0)
-		).value_or(MovementEffectType::Invalid);
-		duration = stream.readUnsignedVarInt().value_or(0);
+        this->effectType = static_cast<MovementEffectType>(stream.readVarInt().value_or(-1));
+        this->duration = stream.readVarInt().value_or(0);
 		tick = stream.readUnsignedVarLong().value_or(0);
     }
 
     void write(BinaryStream& stream) override {
 		stream.writeActorRuntimeID(actorRuntimeId);
-		stream.writeUnsignedVarInt(magic_enum::enum_integer(effectType));
-		stream.writeUnsignedVarInt(duration);
+        stream.writeVarInt(this->effectType);
+        stream.writeVarInt(this->duration);
 		stream.writeUnsignedVarLong(tick);
     }
 };

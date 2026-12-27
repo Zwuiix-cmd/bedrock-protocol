@@ -119,9 +119,9 @@ public:
     }
 
 public:
-    static constexpr int64_t FLAG_LENGTH = 131;
+    static constexpr int64_t FLAG_LENGTH = PlayerAuthInputFlags::MaxCount;
 
-    PlayerAuthInputFlags flags;
+    PlayerAuthInputFlags flags{FLAG_LENGTH};
     float scale;
     float width;
     float height;

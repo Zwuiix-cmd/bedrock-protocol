@@ -47,7 +47,8 @@ enum class PlayerAction : int32_t {
     StopFlying = 35,
     DeprecatedClientAckServerData = 36,
     StartUsingItem = 37,
-    InternalUpdate = 38,
+    SwapOffhand = 38,
+    InternalUpdate = SwapOffhand,
     Count = 39,
 };
 

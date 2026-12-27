@@ -121,7 +121,8 @@ public:
 
 public:
     bool isRouteToManager;
-    std::shared_ptr<CompoundTag> payload;
+    std::string rawVariantName;
+    std::string rawVariantData;
 
 public:
     std::string_view getName() override {
@@ -130,12 +131,14 @@ public:
 
     void read(ReadOnlyBinaryStream& stream) override {
 		isRouteToManager = stream.readBool().value_or(false);
-		payload = NetworkNbtSerializer::read(stream);
+        this->rawVariantName = stream.readString().value_or("");
+        this->rawVariantData = stream.readString().value_or("");
     }
 
     void write(BinaryStream& stream) override {
 		stream.writeBool(isRouteToManager);
-		NetworkNbtSerializer::write(stream, payload);
+        stream.writeString(this->rawVariantName);
+        stream.writeString(this->rawVariantData);
     }
 };
 

@@ -4,6 +4,8 @@
 #include "ReadOnlyBinaryStream.hpp"
 #include <array>
 #include <cstddef>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -83,7 +85,11 @@ public:
     }
 
     template <typename T, typename Writer>
-    void writeList(const std::vector<T>& values, Writer&& writer) {
+    void writeList(const std::vector<T>& values, Writer&& writer, uint32_t maxCount = UINT32_MAX,
+                   uint32_t minCount = 0) {
+        if (values.size() < minCount || values.size() > maxCount)
+            throw std::length_error("List size outside protocol limits");
+
         writeUnsignedVarInt(static_cast<uint32_t>(values.size()));
         for (const auto& value : values) {
             std::forward<Writer>(writer)(value);
@@ -305,6 +311,8 @@ public:
     }
 
     inline void writeStringNBT(const std::string& buffer) {
+        if (buffer.size() > (std::numeric_limits<uint16_t>::max)())
+            throw std::length_error("NBT string exceeds 65535 bytes");
         writeUnsignedShort(static_cast<uint16_t>(buffer.size()));
         if (!buffer.empty()) write(buffer.data(), buffer.size());
     }

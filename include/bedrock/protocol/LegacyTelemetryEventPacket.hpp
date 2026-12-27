@@ -118,7 +118,7 @@ public:
     }
 
 public:
-    enum class Type : uint8_t {
+    enum class Type : int32_t {
         AchievementAwarded = 0,
         EntityInteract = 1,
         PortalBuilt = 2,
@@ -144,11 +144,20 @@ public:
         HoneyHarvested = 22,
         TargetBlockHit = 23,
         PiglinBarter = 24,
+        PlayerWaxedOrUnwaxedCopper = 25,
+        CodeBuilderRuntimeAction = 26,
+        CodeBuilderScoreboard = 27,
+        StriderRiddenInLavaInOverworld = 28,
+        SneakCloseToSculkSensor = 29,
+        CarefulRestoration = 30,
+        ItemUsed = 31,
     };
 
-    uint64_t playerRuntimeId = 0;
-    int32_t eventData = 0;
+    int64_t actorUniqueId = 0;
     Type type = Type::AchievementAwarded;
+    bool usePlayerId = false;
+    uint32_t variant = 0;
+    std::string rawEventData;
 
 public:
     std::string_view getName() override {
@@ -156,17 +165,122 @@ public:
     }
 
     void read(ReadOnlyBinaryStream& stream) override {
-        playerRuntimeId = stream.readActorRuntimeID().value_or(0);
-        eventData = stream.readVarInt().value_or(0);
-        type = magic_enum::enum_cast<Type>(
-            stream.readUnsignedByte().value_or(0)
-        ).value_or(Type::AchievementAwarded);
+        this->actorUniqueId = stream.readActorUniqueID().value_or(0);
+        this->type = static_cast<Type>(stream.readVarInt().value_or(0));
+        this->usePlayerId = stream.readBool().value_or(false);
+        this->variant = stream.readUnsignedVarInt().value_or(0);
+        const auto start = stream.position();
+        this->readPayload(stream);
+        this->rawEventData = stream.data().substr(start, stream.position() - start);
     }
 
     void write(BinaryStream& stream) override {
-        stream.writeActorRuntimeID(playerRuntimeId);
-        stream.writeVarInt(eventData);
-        stream.writeUnsignedByte(magic_enum::enum_integer(type));
+        ReadOnlyBinaryStream payload(this->rawEventData);
+        this->readPayload(payload);
+        if (!payload.fullyRead())
+            throw std::invalid_argument("Invalid telemetry event data");
+
+        stream.writeActorUniqueID(this->actorUniqueId);
+        stream.writeVarInt(this->type);
+        stream.writeBool(this->usePlayerId);
+        stream.writeUnsignedVarInt(this->variant);
+        stream.writeBuffer(this->rawEventData);
+    }
+
+private:
+    // The payload ordinal is distinct from the event type. Keep its exact bytes after checking the field boundaries.
+    void readPayload(ReadOnlyBinaryStream& stream) const {
+        switch (this->variant) {
+            case 0: // Achievement
+                stream.readUnsignedByte();
+                break;
+            case 1: // Interaction
+                stream.readActorUniqueID();
+                stream.readUnsignedByte();
+                stream.readVarInt();
+                stream.readVarInt();
+                stream.readUnsignedByte();
+                break;
+            case 2: // Portal created
+            case 15: // Target block hit
+            case 17: // Waxed or unwaxed copper
+                stream.readVarInt();
+                break;
+            case 3: // Portal used
+                stream.readVarInt();
+                stream.readVarInt();
+                break;
+            case 4: // Mob killed
+                stream.readActorUniqueID();
+                stream.readActorUniqueID();
+                stream.readVarInt();
+                stream.readVarInt();
+                stream.readVarInt();
+                stream.readStringView();
+                break;
+            case 5: // Cauldron used
+                stream.readUnsignedVarInt();
+                stream.readShort();
+                stream.readShort();
+                break;
+            case 6: // Player died
+                stream.readVarInt();
+                stream.readVarInt();
+                stream.readVarInt();
+                stream.readBool();
+                break;
+            case 7: // Boss killed
+                stream.readActorUniqueID();
+                stream.readVarInt();
+                stream.readVarInt();
+                break;
+            case 8: // Slash command
+                stream.readVarInt();
+                stream.readVarInt();
+                stream.readStringView();
+                stream.readStringView();
+                break;
+            case 9: // Mob born
+                stream.readVarInt();
+                stream.readVarInt();
+                stream.readUnsignedByte();
+                break;
+            case 10: // Cauldron interaction
+            case 11: // Composter interaction
+                stream.readUnsignedByte();
+                stream.readShort();
+                break;
+            case 12: // Bell used
+                stream.readShort();
+                break;
+            case 13: // Actor definition
+            case 18: // Code builder action
+                stream.readStringView();
+                break;
+            case 14: // Raid update
+                stream.readVarInt();
+                stream.readVarInt();
+                stream.readBool();
+                break;
+            case 16: // Piglin barter
+                stream.readVarInt();
+                stream.readBool();
+                break;
+            case 19: // Code builder scoreboard
+                stream.readStringView();
+                stream.readVarInt();
+                break;
+            case 20: // Item used
+                stream.readShort();
+                stream.readInt();
+                stream.readInt();
+                stream.readInt();
+                break;
+            case 21: // Empty
+                break;
+            default:
+                stream.markOverflowed();
+        }
     }
 };
 

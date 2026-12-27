@@ -24,8 +24,8 @@ public:
 
     void read(ReadOnlyBinaryStream& stream) override {
         recipeId = stream.readUnsignedInt().value_or(0);
-        repairCost = stream.readVarInt().value_or(0);
-        repetitions = stream.readUnsignedByte().value_or(0);
+        this->repetitions = stream.readUnsignedByte().value_or(0);
+        this->repairCost = stream.readVarInt().value_or(0);
     }
 
     void write(BinaryStream& stream) const override {

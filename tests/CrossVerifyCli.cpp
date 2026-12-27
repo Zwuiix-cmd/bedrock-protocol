@@ -71,6 +71,10 @@ int main() {
                 std::cout << "OVERFLOW\n";
                 continue;
             }
+            if (!input.fullyRead()) {
+                std::cout << "TRAILING_BYTES\n";
+                continue;
+            }
             BinaryStream output;
             packet->write(output);
             std::cout << "OK " << toHex(output.getBuffer()) << "\n";

@@ -74,10 +74,15 @@ enum class ContainerUIIds : uint8_t {
     RecipeFoodContainer = 64,
     RecipeBlocksContainer = 65,
     RecipeFurnaceItemsContainer = 66,
-    ReservedContainerA = 67,
-    ReservedContainerB = 68,
-    ReservedContainerC = 69,
-    ReservedContainerD = 70,
+    DiscPressBlockContainer = 67,
+    DiscPressDyeContainer = 68,
+    DiscPressDiscContainer = 69,
+    DiscPressResultPreviewContainer = 70,
+    VirtualContainer = 71,
+    ReservedContainerA = DiscPressBlockContainer,
+    ReservedContainerB = DiscPressDyeContainer,
+    ReservedContainerC = DiscPressDiscContainer,
+    ReservedContainerD = DiscPressResultPreviewContainer,
 };
 
 } // namespace bedrock::protocol

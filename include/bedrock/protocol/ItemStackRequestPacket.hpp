@@ -128,18 +128,18 @@ public:
     }
 
     void read(ReadOnlyBinaryStream& stream) override {
-		auto requestsCount = stream.readUnsignedVarInt().value_or(0);
-		const bool requestsCountAvailable = stream.canReadCollection(requestsCount);
-		for (std::size_t i = 0; i < requestsCount && requestsCountAvailable && !stream.hasOverflowed(); ++i) {
-		    requests.push_back(stream.readObject<ItemStackRequest>());
-		}
+        this->requests = stream.readList([&]() {
+            return stream.readObject<ItemStackRequest>();
+        }, 100);
     }
 
     void write(BinaryStream& stream) override {
-		stream.writeUnsignedVarInt(requests.size());
-		for (const auto& request : requests) {
-			request->write(stream);
-		}
+        stream.writeList(this->requests, [&](const auto& request) {
+            if (!request)
+                throw std::invalid_argument("Missing item stack request");
+
+            request->write(stream);
+        }, 100);
     }
 };
 

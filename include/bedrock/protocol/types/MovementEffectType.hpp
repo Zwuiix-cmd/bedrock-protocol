@@ -9,6 +9,8 @@ namespace bedrock::protocol {
 enum class MovementEffectType : int32_t {
     Invalid = -1,
     GlideBoost = 0,
+    DolphinBoost = 1,
+    GeyserBoost = 2,
 };
 
 } // namespace bedrock::protocol

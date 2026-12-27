@@ -118,11 +118,13 @@ public:
     }
 
 public:
-    enum class Type : uint8_t {
+    enum class Type : int32_t {
+        Unknown = -1,
         Malformed = 0,
     };
 
-    enum class Severity : uint8_t {
+    enum class Severity : int32_t {
+        Unknown = -1,
         Warning = 0,
         FinalWarning = 1,
         TerminatingConnection = 2,
@@ -139,12 +141,8 @@ public:
     }
 
     void read(ReadOnlyBinaryStream& stream) override {
-		type = magic_enum::enum_cast<Type>(
-			stream.readVarInt().value_or(0)
-		).value_or(Type::Malformed);
-		severity = magic_enum::enum_cast<Severity>(
-			stream.readVarInt().value_or(0)
-		).value_or(Severity::Warning);
+        this->type = static_cast<Type>(stream.readVarInt().value_or(-1));
+        this->severity = static_cast<Severity>(stream.readVarInt().value_or(-1));
 		packetId = stream.readVarInt().value_or(0);
 		message = stream.readString().value_or("");
     }

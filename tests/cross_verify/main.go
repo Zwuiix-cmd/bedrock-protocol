@@ -95,13 +95,35 @@ func populatePacket(pk packet.Packet, rng *rand.Rand) {
 	case *packet.Text:
 		p.TextType = packet.TextTypeRaw
 		p.Message = "hello"
+	case *packet.AddPlayer:
+		if p.BuildPlatform == 0 {
+			p.BuildPlatform = -1
+		}
+	case *packet.PacketViolationWarning:
+		if p.Type != packet.ViolationTypeMalformed {
+			p.Type = -1
+		}
 	case *packet.InventoryTransaction:
 		p.TransactionData = &protocol.NormalTransactionData{}
+	case *packet.ItemStackRequest:
+		p.Requests = []protocol.ItemStackRequest{{
+			RequestID:   -1,
+			Actions:     []protocol.StackRequestAction{&protocol.LabTableCombineStackRequestAction{}},
+			FilterCause: -1,
+		}}
 	case *packet.RequestAbility:
 		p.Ability = 9
 		p.Value = false
 	case *packet.ClientMovementPredictionSync:
-		p.ActorFlags = protocol.NewBitset(131)
+		p.ActorFlags = protocol.NewBitset(protocol.EntityDataFlagCount)
+		p.ActorFlags.Set(protocol.EntityDataFlagCount - 1)
+	case *packet.VirtualContainerClose:
+		p.SessionID = 1
+		p.Kind = packet.VirtualContainerCloseKindClosed
+		p.Cause = packet.VirtualContainerCloseCauseUserClosed
+	case *packet.CraftingData:
+		p.ShapedRecipes = nil
+		p.ShapedChemistryRecipes = nil
 	case *packet.Interact:
 		p.ActionType = packet.InteractActionLeaveVehicle
 	case *packet.MobEffect:
@@ -176,8 +198,12 @@ func safeUnmarshal(pk packet.Packet, data []byte) (err error) {
 			err = fmt.Errorf("%v", r)
 		}
 	}()
-	r := protocol.NewReader(bytes.NewReader(data), 0, false)
+	buf := bytes.NewReader(data)
+	r := protocol.NewReader(buf, 0, false)
 	pk.Marshal(r)
+	if buf.Len() != 0 {
+		return fmt.Errorf("%d unread bytes", buf.Len())
+	}
 	return nil
 }
 
@@ -258,6 +284,8 @@ func main() {
 				}
 			} else if resp == "OVERFLOW" {
 				results = append(results, PacketResult{ID: id, Name: name, Status: "overflow", InHex: inHex})
+			} else if resp == "TRAILING_BYTES" {
+				results = append(results, PacketResult{ID: id, Name: name, Status: "trailing_bytes", InHex: inHex})
 			} else if strings.HasPrefix(resp, "EXCEPTION ") {
 				results = append(results, PacketResult{ID: id, Name: name, Status: "exception", Error: strings.TrimPrefix(resp, "EXCEPTION ")})
 			} else if strings.HasPrefix(resp, "UNSUPPORTED ") {

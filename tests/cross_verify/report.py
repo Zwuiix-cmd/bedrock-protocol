@@ -83,9 +83,12 @@ def main() -> int:
     print(f"  {GREEN}[✓]{RESET} Parity: {ok}/{total} exact ({pct:.1f}%)\n")
 
     sections = [
+        ("error", "VERIFIER ERROR", RED, "✗"),
+        ("go_panic", "GO ENCODE FAIL", RED, "✗"),
         ("go_decode_fail", "DECODE FAIL", RED, "✗"),
         ("exception", "C++ EXCEPTION", RED, "✗"),
         ("overflow", "C++ OVERFLOW", RED, "✗"),
+        ("trailing_bytes", "UNREAD BYTES", RED, "✗"),
         ("mismatch", "BYTE MISMATCH", YELLOW, "!"),
         ("unsupported", "UNSUPPORTED", GRAY, "-"),
     ]
@@ -107,12 +110,14 @@ def main() -> int:
         f"{GREEN}OK={ok} ({pct:.1f}%){RESET} | "
         f"{YELLOW}Mismatch={counts.get('mismatch', 0)}{RESET} | "
         f"{RED}Overflow={counts.get('overflow', 0)}{RESET} | "
+        f"{RED}Unread={counts.get('trailing_bytes', 0)}{RESET} | "
         f"{RED}Exception={counts.get('exception', 0)}{RESET} | "
         f"{RED}DecodeFail={counts.get('go_decode_fail', 0)}{RESET} | "
+        f"{RED}Error={counts.get('error', 0)}{RESET} | "
         f"{GRAY}Unsupported={counts.get('unsupported', 0)}{RESET} | "
         f"{GRAY}GoPanic={counts.get('go_panic', 0)}{RESET}\n"
     )
-    return 0
+    return int(total == 0 or ok != total)
 
 
 if __name__ == "__main__":

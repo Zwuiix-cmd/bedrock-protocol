@@ -257,10 +257,36 @@ void run(Expect&& expect) {
         PacketIds::ServerboundCursorItemDrag,
         PacketIds::ClientboundPlayAudioContent,
         PacketIds::ServerboundRegisterAudioContent,
+        PacketIds::Chat,
+        PacketIds::ServerboundRequestOnlineMusicPlayback,
+        PacketIds::ClientboundOnlineMusicPlaybackResponse,
+        PacketIds::PlayerToggleArmorVisibilityRequest,
+        PacketIds::ClientboundMusicPlaybackFailure,
+        PacketIds::VirtualContainerOpen,
+        PacketIds::VirtualContainerClose,
     };
 
     const auto fixtures = [](PacketIds id) -> std::vector<std::string> {
+        const std::string emptyCompound("\x0a\x00\x00", 3);
         switch (id) {
+            case PacketIds::StartGame:
+                return {std::string(125, '\0') + emptyCompound + std::string(32, '\0')};
+            case PacketIds::BlockActorData:
+                return {std::string(3, '\0') + emptyCompound};
+            case PacketIds::UpdateTrade:
+                return {std::string(9, '\0') + emptyCompound};
+            case PacketIds::UpdateEquip:
+                return {std::string(4, '\0') + emptyCompound};
+            case PacketIds::AvailableActorIdentifiers:
+            case PacketIds::JigsawStructureData:
+            case PacketIds::SyncActorProperty:
+                return {emptyCompound};
+            case PacketIds::PositionTrackingDBServerBroadcast:
+                return {std::string(2, '\0') + emptyCompound};
+            case PacketIds::AddVolumeEntity:
+                return {std::string(1, '\0') + emptyCompound + std::string(10, '\0')};
+            case PacketIds::ClientboundOnlineMusicPlaybackResponse:
+                return {std::string("\x00\x00\x00\x00\x08" "notfound\x00\x00", 15)};
             case PacketIds::ResourcePackClientResponse: return {std::string("\x00\x06" "cancel", 8)};
             default: return {};
         }
@@ -289,6 +315,17 @@ void run(Expect&& expect) {
                 }
                 BinaryStream output;
                 candidate->write(output);
+                const auto decoded = PacketPool::createPacket(id);
+                ReadOnlyBinaryStream check(output.getBuffer());
+                decoded->read(check);
+                if (!check.fullyRead())
+                    continue;
+
+                BinaryStream repeated;
+                decoded->write(repeated);
+                if (repeated.getBuffer() != output.getBuffer())
+                    continue;
+
                 roundtripSucceeded = true;
                 break;
             } catch (const std::bad_optional_access&) {

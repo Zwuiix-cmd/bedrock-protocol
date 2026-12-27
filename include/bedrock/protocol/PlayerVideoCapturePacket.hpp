@@ -118,7 +118,7 @@ public:
     }
 
 public:
-    bool recording;
+    bool recording = false;
     std::optional<uint32_t> frameRate;
     std::optional<std::string> filePrefix;
 
@@ -128,25 +128,39 @@ public:
     }
 
     void read(ReadOnlyBinaryStream& stream) override {
-		recording = stream.readBool().value_or(false);
-		if (recording) {
-			frameRate = stream.readUnsignedInt().value_or(0);
-			filePrefix = stream.readString().value_or("");
-		}
+        // Bedrock writes the same variant twice and uses the last copy.
+        for (int copy = 0; copy < 2; ++copy) {
+            const auto action = stream.readUnsignedVarInt();
+            if (!action || *action > 1) {
+                stream.markOverflowed();
+                return;
+            }
+
+            this->recording = *action == 0;
+            if (this->recording) {
+                this->frameRate = stream.readUnsignedInt();
+                this->filePrefix = stream.readString();
+            } else {
+                this->frameRate.reset();
+                this->filePrefix.reset();
+            }
+        }
     }
 
     void write(BinaryStream& stream) override {
-		stream.writeBool(recording);
-		if (recording) {
-			if (!frameRate) {
-				throw std::exception{};
-			}
-			if (!filePrefix) {
-				throw std::exception{};
-			}
-			stream.writeUnsignedInt(*(frameRate));
-			stream.writeString(*(filePrefix));
-		}
+        if (this->recording && (!this->frameRate || !this->filePrefix))
+            throw std::invalid_argument("Missing video capture settings");
+
+        for (int copy = 0; copy < 2; ++copy) {
+            if (!this->recording) {
+                stream.writeUnsignedVarInt(1);
+                continue;
+            }
+
+            stream.writeUnsignedVarInt(0);
+            stream.writeUnsignedInt(*this->frameRate);
+            stream.writeString(*this->filePrefix);
+        }
     }
 };
 

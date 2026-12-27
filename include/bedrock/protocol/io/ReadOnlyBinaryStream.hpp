@@ -454,10 +454,14 @@ public:
     }
 
     template <typename Reader>
-    auto readList(Reader&& reader) {
+    auto readList(Reader&& reader, uint32_t maxCount = UINT32_MAX, uint32_t minCount = 0) {
         using Value = std::remove_cvref_t<std::invoke_result_t<Reader&>>;
         const uint32_t count = readUnsignedVarInt().value_or(0);
         std::vector<Value> values;
+        if (count < minCount || count > maxCount) {
+            this->markOverflowed();
+            return values;
+        }
         if (!canReadCollection(count)) return values;
         values.reserve(count);
         for (uint32_t index = 0; index < count && !overflowed; ++index) {

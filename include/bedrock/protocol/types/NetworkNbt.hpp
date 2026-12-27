@@ -4,7 +4,9 @@
 #include <bedrock/protocol/io/BinaryStream.hpp>
 #include <bedrock/protocol/io/ReadOnlyBinaryStream.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -230,17 +232,28 @@ public:
     [[nodiscard]] std::unique_ptr<NbtTag> clone() const override { return std::make_unique<CompoundTag>(*this); }
 };
 
+enum class NbtFormat : uint8_t {
+    Network,
+    LittleEndian,
+};
+
 class NetworkNbtSerializer {
 public:
-    static std::shared_ptr<CompoundTag> read(ReadOnlyBinaryStream& stream) {
+    static std::shared_ptr<CompoundTag> read(ReadOnlyBinaryStream& stream, NbtFormat format = NbtFormat::Network) {
         const auto type = stream.readUnsignedByte();
-        if (!type || *type != static_cast<uint8_t>(NbtTagType::Compound)) return {};
+        if (!type || *type != static_cast<uint8_t>(NbtTagType::Compound)) {
+            stream.markOverflowed();
+            return {};
+        }
 
-        auto name = readString(stream);
+        auto name = readString(stream, format);
         if (!name) return {};
 
         auto result = std::make_shared<CompoundTag>(std::move(*name));
-        if (!readCompoundPayload(stream, *result) || stream.hasOverflowed()) return {};
+        if (!readCompoundPayload(stream, *result, format) || stream.hasOverflowed()) {
+            stream.markOverflowed();
+            return {};
+        }
         return result;
     }
 
@@ -249,19 +262,20 @@ public:
         return read(stream);
     }
 
-    static void write(BinaryStream& stream, const std::shared_ptr<CompoundTag>& tag) {
+    static void write(BinaryStream& stream, const std::shared_ptr<CompoundTag>& tag,
+                      NbtFormat format = NbtFormat::Network) {
         if (tag != nullptr) {
-            write(stream, *tag);
+            write(stream, *tag, format);
             return;
         }
         CompoundTag empty;
-        write(stream, empty);
+        write(stream, empty, format);
     }
 
-    static void write(BinaryStream& stream, const CompoundTag& tag) {
+    static void write(BinaryStream& stream, const CompoundTag& tag, NbtFormat format = NbtFormat::Network) {
         stream.writeUnsignedByte(static_cast<uint8_t>(NbtTagType::Compound));
-        stream.writeString(tag.name);
-        writeCompoundPayload(stream, tag);
+        writeString(stream, tag.name, format);
+        writeCompoundPayload(stream, tag, format);
     }
 
     static std::shared_ptr<CompoundTag> readHeadless(std::string_view data, NbtTagType type, std::size_t& offset) {
@@ -290,13 +304,70 @@ public:
     }
 
 private:
-    static std::optional<std::string> readString(ReadOnlyBinaryStream& stream) { return stream.readString(); }
+    // Same nesting limit as the reference LittleEndianNbtSerializer; the network format stays unlimited.
+    static constexpr std::size_t MaxLittleEndianDepth = 512;
+
+    static std::optional<std::string> readString(ReadOnlyBinaryStream& stream, NbtFormat format) {
+        if (format == NbtFormat::LittleEndian)
+            return stream.readStringNBT();
+        return stream.readString();
+    }
+
+    static std::optional<int32_t> readInt(ReadOnlyBinaryStream& stream, NbtFormat format) {
+        if (format == NbtFormat::LittleEndian)
+            return stream.readInt();
+        return stream.readVarInt();
+    }
+
+    static std::optional<int64_t> readLong(ReadOnlyBinaryStream& stream, NbtFormat format) {
+        if (format == NbtFormat::LittleEndian)
+            return stream.readLong();
+        return stream.readVarLong();
+    }
+
+    static void writeString(BinaryStream& stream, const std::string& value, NbtFormat format) {
+        if (format == NbtFormat::LittleEndian) {
+            stream.writeStringNBT(value);
+            return;
+        }
+        stream.writeString(value);
+    }
+
+    static void writeInt(BinaryStream& stream, int32_t value, NbtFormat format) {
+        if (format == NbtFormat::LittleEndian) {
+            stream.writeInt(value);
+            return;
+        }
+        stream.writeVarInt(value);
+    }
+
+    static void writeCount(BinaryStream& stream, std::size_t count, NbtFormat format) {
+        if (count > (std::numeric_limits<int32_t>::max)())
+            throw std::length_error("NBT collection exceeds the signed length limit");
+
+        writeInt(stream, static_cast<int32_t>(count), format);
+    }
+
+    static void writeLong(BinaryStream& stream, int64_t value, NbtFormat format) {
+        if (format == NbtFormat::LittleEndian) {
+            stream.writeLong(value);
+            return;
+        }
+        stream.writeVarLong(value);
+    }
+
+    static bool isTooDeep(std::size_t depth, NbtFormat format) {
+        return format == NbtFormat::LittleEndian && depth > MaxLittleEndianDepth;
+    }
 
     static bool isKnownType(uint8_t type) {
         return type <= static_cast<uint8_t>(NbtTagType::LongArray);
     }
 
-    static std::unique_ptr<NbtTag> readPayload(ReadOnlyBinaryStream& stream, NbtTagType type) {
+    static std::unique_ptr<NbtTag> readPayload(ReadOnlyBinaryStream& stream, NbtTagType type,
+                                               NbtFormat format, std::size_t depth) {
+        if (isTooDeep(depth, format))
+            return nullptr;
         switch (type) {
             case NbtTagType::Byte: {
                 const auto value = stream.readByte();
@@ -307,11 +378,11 @@ private:
                 return value ? std::make_unique<ShortTag>(*value) : nullptr;
             }
             case NbtTagType::Int: {
-                const auto value = stream.readVarInt();
+                const auto value = readInt(stream, format);
                 return value ? std::make_unique<IntTag>(*value) : nullptr;
             }
             case NbtTagType::Long: {
-                const auto value = stream.readVarLong();
+                const auto value = readLong(stream, format);
                 return value ? std::make_unique<LongTag>(*value) : nullptr;
             }
             case NbtTagType::Float: {
@@ -323,7 +394,7 @@ private:
                 return value ? std::make_unique<DoubleTag>(*value) : nullptr;
             }
             case NbtTagType::ByteArray: {
-                const auto count = stream.readVarInt();
+                const auto count = readInt(stream, format);
                 if (!count
                     || *count < 0
                     || static_cast<std::size_t>(*count) > stream.size() - stream.position()) {
@@ -335,12 +406,12 @@ private:
                 return result;
             }
             case NbtTagType::String: {
-                auto value = readString(stream);
+                auto value = readString(stream, format);
                 return value ? std::make_unique<StringTag>(std::move(*value)) : nullptr;
             }
             case NbtTagType::List: {
                 const auto elementType = stream.readUnsignedByte();
-                const auto count = stream.readVarInt();
+                const auto count = readInt(stream, format);
                 if (!elementType || !count || !isKnownType(*elementType) || *count < 0
                     || static_cast<std::size_t>(*count) > stream.size() - stream.position()) return nullptr;
 
@@ -348,7 +419,7 @@ private:
                 if (result->elementType == NbtTagType::End && *count != 0) return nullptr;
                 result->value.reserve(static_cast<std::size_t>(*count));
                 for (int32_t index = 0; index < *count; ++index) {
-                    auto item = readPayload(stream, result->elementType);
+                    auto item = readPayload(stream, result->elementType, format, depth + 1);
                     if (item == nullptr) return nullptr;
                     result->value.push_back(std::move(item));
                 }
@@ -356,29 +427,31 @@ private:
             }
             case NbtTagType::Compound: {
                 auto result = std::make_unique<CompoundTag>();
-                return readCompoundPayload(stream, *result) ? std::move(result) : nullptr;
+                if (!readCompoundPayload(stream, *result, format, depth))
+                    return nullptr;
+                return result;
             }
             case NbtTagType::IntArray: {
-                const auto count = stream.readVarInt();
+                const auto count = readInt(stream, format);
                 if (!count || *count < 0
                     || static_cast<std::size_t>(*count) > stream.size() - stream.position()) return nullptr;
                 auto result = std::make_unique<IntArrayTag>();
                 result->value.reserve(static_cast<std::size_t>(*count));
                 for (int32_t index = 0; index < *count; ++index) {
-                    const auto value = stream.readVarInt();
+                    const auto value = readInt(stream, format);
                     if (!value) return nullptr;
                     result->value.push_back(*value);
                 }
                 return result;
             }
             case NbtTagType::LongArray: {
-                const auto count = stream.readVarInt();
+                const auto count = readInt(stream, format);
                 if (!count || *count < 0
                     || static_cast<std::size_t>(*count) > stream.size() - stream.position()) return nullptr;
                 auto result = std::make_unique<LongArrayTag>();
                 result->value.reserve(static_cast<std::size_t>(*count));
                 for (int32_t index = 0; index < *count; ++index) {
-                    const auto value = stream.readVarLong();
+                    const auto value = readLong(stream, format);
                     if (!value) return nullptr;
                     result->value.push_back(*value);
                 }
@@ -390,20 +463,26 @@ private:
         return nullptr;
     }
 
-    static bool readCompoundPayload(ReadOnlyBinaryStream& stream, CompoundTag& tag) {
+    static bool readCompoundPayload(ReadOnlyBinaryStream& stream, CompoundTag& tag,
+                                    NbtFormat format = NbtFormat::Network, std::size_t depth = 0) {
         while (true) {
             const auto type = stream.readUnsignedByte();
             if (!type || !isKnownType(*type)) return false;
             if (*type == static_cast<uint8_t>(NbtTagType::End)) return true;
 
-            auto name = readString(stream);
-            auto payload = name ? readPayload(stream, static_cast<NbtTagType>(*type)) : nullptr;
-            if (!name || !payload) return false;
+            auto name = readString(stream, format);
+            if (!name)
+                return false;
+            auto payload = readPayload(stream, static_cast<NbtTagType>(*type), format, depth + 1);
+            if (!payload)
+                return false;
             tag.set(std::move(*name), std::move(payload));
         }
     }
 
-    static void writePayload(BinaryStream& stream, const NbtTag& tag) {
+    static void writePayload(BinaryStream& stream, const NbtTag& tag, NbtFormat format, std::size_t depth) {
+        if (isTooDeep(depth, format))
+            throw std::length_error("Item NBT nesting exceeds the supported depth");
         switch (tag.getType()) {
             case NbtTagType::Byte:
                 stream.writeByte(static_cast<const ByteTag&>(tag).value);
@@ -412,10 +491,10 @@ private:
                 stream.writeShort(static_cast<const ShortTag&>(tag).value);
                 return;
             case NbtTagType::Int:
-                stream.writeVarInt(static_cast<const IntTag&>(tag).value);
+                writeInt(stream, static_cast<const IntTag&>(tag).value, format);
                 return;
             case NbtTagType::Long:
-                stream.writeVarLong(static_cast<const LongTag&>(tag).value);
+                writeLong(stream, static_cast<const LongTag&>(tag).value, format);
                 return;
             case NbtTagType::Float:
                 stream.writeFloat(static_cast<const FloatTag&>(tag).value);
@@ -425,45 +504,49 @@ private:
                 return;
             case NbtTagType::ByteArray: {
                 const auto& values = static_cast<const ByteArrayTag&>(tag).value;
-                stream.writeVarInt(static_cast<int32_t>(values.size()));
+                writeCount(stream, values.size(), format);
                 if (!values.empty()) stream.write(values.data(), values.size());
                 return;
             }
             case NbtTagType::String:
-                stream.writeString(static_cast<const StringTag&>(tag).value);
+                writeString(stream, static_cast<const StringTag&>(tag).value, format);
                 return;
             case NbtTagType::List: {
                 const auto& list = static_cast<const ListTag&>(tag);
                 auto elementType = list.elementType;
-                if (elementType == NbtTagType::End && !list.value.empty()) elementType = list.value.front()->getType();
-                if (elementType != NbtTagType::End) {
-                    for (const auto& item : list.value) {
-                        if (!item || item->getType() != elementType) throw std::exception{};
-                    }
+                for (const auto& item : list.value) {
+                    if (!item || item->getType() == NbtTagType::End)
+                        throw std::invalid_argument("Missing NBT list element");
+
+                    if (elementType == NbtTagType::End)
+                        elementType = item->getType();
+
+                    if (item->getType() != elementType)
+                        throw std::invalid_argument("Mixed NBT list types");
                 }
                 stream.writeUnsignedByte(static_cast<uint8_t>(elementType));
-                stream.writeVarInt(static_cast<int32_t>(list.value.size()));
+                writeCount(stream, list.value.size(), format);
                 for (const auto& item : list.value) {
-                    writePayload(stream, *item);
+                    writePayload(stream, *item, format, depth + 1);
                 }
                 return;
             }
             case NbtTagType::Compound:
-                writeCompoundPayload(stream, static_cast<const CompoundTag&>(tag));
+                writeCompoundPayload(stream, static_cast<const CompoundTag&>(tag), format, depth);
                 return;
             case NbtTagType::IntArray: {
                 const auto& values = static_cast<const IntArrayTag&>(tag).value;
-                stream.writeVarInt(static_cast<int32_t>(values.size()));
+                writeCount(stream, values.size(), format);
                 for (const auto value : values) {
-                    stream.writeVarInt(value);
+                    writeInt(stream, value, format);
                 }
                 return;
             }
             case NbtTagType::LongArray: {
                 const auto& values = static_cast<const LongArrayTag&>(tag).value;
-                stream.writeVarInt(static_cast<int32_t>(values.size()));
+                writeCount(stream, values.size(), format);
                 for (const auto value : values) {
-                    stream.writeVarLong(value);
+                    writeLong(stream, value, format);
                 }
                 return;
             }
@@ -472,12 +555,13 @@ private:
         }
     }
 
-    static void writeCompoundPayload(BinaryStream& stream, const CompoundTag& tag) {
+    static void writeCompoundPayload(BinaryStream& stream, const CompoundTag& tag,
+                                     NbtFormat format = NbtFormat::Network, std::size_t depth = 0) {
         for (const auto& [name, child] : tag.value) {
             if (!child || child->getType() == NbtTagType::End) continue;
             stream.writeUnsignedByte(static_cast<uint8_t>(child->getType()));
-            stream.writeString(name);
-            writePayload(stream, *child);
+            writeString(stream, name, format);
+            writePayload(stream, *child, format, depth + 1);
         }
         stream.writeUnsignedByte(static_cast<uint8_t>(NbtTagType::End));
     }

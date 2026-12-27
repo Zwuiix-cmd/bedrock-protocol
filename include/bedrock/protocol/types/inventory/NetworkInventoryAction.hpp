@@ -47,9 +47,7 @@ public:
     NetworkInventoryAction() = default;
 
     virtual void read(ReadOnlyBinaryStream& stream) {
-		sourceType = magic_enum::enum_cast<Source>(
-			stream.readUnsignedVarInt().value_or(0)
-		).value_or(Source::Container);
+        this->sourceType = static_cast<Source>(stream.readUnsignedVarInt().value_or(0));
 		windowId = stream.readOptional([&]() {
 			return stream.readByte().value_or(0);
 		});

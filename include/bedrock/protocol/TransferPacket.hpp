@@ -14,6 +14,7 @@
 #include <vector>
 #include <bedrock/protocol/Packet.hpp>
 #include <bedrock/protocol/types/GatheringJoinInfo.hpp>
+#include <bedrock/protocol/types/TransferPlayerUIOptions.hpp>
 #include <bedrock/protocol/types/ActorEvent.hpp>
 #include <bedrock/protocol/types/AttributeEnvironmentPayloadType.hpp>
 #include <bedrock/protocol/types/AttributeLayerSettingsWeightType.hpp>
@@ -122,8 +123,9 @@ public:
 public:
     std::string address;
     uint16_t port = 19132;
-    bool reloadWorld;
+    bool reloadWorld = false;
     std::optional<std::shared_ptr<GatheringJoinInfo>> gatheringsConfig;
+    std::optional<TransferPlayerUIOptions> uiOptions;
 
 public:
     std::string_view getName() override {
@@ -131,18 +133,26 @@ public:
     }
 
     void read(ReadOnlyBinaryStream& stream) override {
-		address = stream.readString().value_or("");
-		port = stream.readUnsignedShort().value_or(0);
-		reloadWorld = stream.readBool().value_or(false);
-		gatheringsConfig = stream.readOptional([&]() { return stream.readObject<GatheringJoinInfo>(); });
+		this->address = stream.readString().value_or("");
+		this->port = stream.readUnsignedShort().value_or(0);
+		this->reloadWorld = stream.readBool().value_or(false);
+		this->gatheringsConfig = stream.readOptional([&]() {
+			return stream.readObject<GatheringJoinInfo>();
+		});
+		this->uiOptions = stream.readOptional([&]() {
+			return stream.readValue<TransferPlayerUIOptions>();
+		});
     }
 
     void write(BinaryStream& stream) override {
-		stream.writeString(address);
-		stream.writeUnsignedShort(port);
-		stream.writeBool(reloadWorld);
-		stream.writeOptional(gatheringsConfig, [&](const auto& v) {
-			v->write(stream);
+		stream.writeString(this->address);
+		stream.writeUnsignedShort(this->port);
+		stream.writeBool(this->reloadWorld);
+		stream.writeOptional(this->gatheringsConfig, [&](const auto& value) {
+			value->write(stream);
+		});
+		stream.writeOptional(this->uiOptions, [&](const auto& value) {
+			value.write(stream);
 		});
     }
 };

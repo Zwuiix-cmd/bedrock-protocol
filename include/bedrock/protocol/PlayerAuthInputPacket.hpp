@@ -163,15 +163,9 @@ public:
 		moveVecX = stream.readFloat().value_or(0.0f);
 		moveVecZ = stream.readFloat().value_or(0.0f);
 		headYaw = stream.readFloat().value_or(0.0f);
-		inputFlags = PlayerAuthInputFlags{PlayerAuthInputFlags::Count};
-		for (const auto& flag : stream.readList([&]() {
-	return stream.readVarInt().value_or(0);
-})) {
-			if (inputFlags.get(flag)) {
-				throw std::exception{};
-			}
-			inputFlags.set(flag, true);
-		}
+        this->inputFlags.readList(stream);
+        if (stream.hasOverflowed())
+            return;
 		inputMode = magic_enum::enum_cast<InputMode>(
 			stream.readUnsignedVarInt().value_or(0)
 		).value_or(InputMode::Undefined);
@@ -185,12 +179,21 @@ public:
 		tick = stream.readUnsignedVarLong().value_or(0);
 		delta = stream.readVec3().value_or(glm::vec3(0.0f));
 		itemInteractionData = stream.readOptional([&]() { return stream.readObject<ItemInteractionData>(); });
+        if (stream.hasOverflowed())
+            return;
+
 		itemStackRequest = stream.readOptional([&]() { return stream.readObject<ItemStackRequest>(); });
+        if (stream.hasOverflowed())
+            return;
+
 		blockActions = stream.readOptional([&]() {
-			return stream.readList([&]() {
-				return stream.readValue<PlayerBlockAction>();
-			});
+            return stream.readList([&]() {
+                return stream.readValue<PlayerBlockAction>();
+            }, 100);
 		});
+        if (stream.hasOverflowed())
+            return;
+
 		auto vehicleRotation = stream.readOptional([&]() {
 			return stream.readVec2().value_or(glm::vec2(0.0f));
 		});
@@ -202,7 +205,8 @@ public:
 		} else if ((!vehicleRotation) && (!vehicleActorUniqueId)) {
 			vehicleInfo.reset();
 		} else {
-			throw std::exception{};
+            stream.markOverflowed();
+            return;
 		}
 		analogMoveVecX = stream.readFloat().value_or(0.0f);
 		analogMoveVecZ = stream.readFloat().value_or(0.0f);
@@ -217,15 +221,7 @@ public:
 		stream.writeFloat(moveVecX);
 		stream.writeFloat(moveVecZ);
 		stream.writeFloat(headYaw);
-		auto flagsArray = std::vector<int32_t>();
-		for (std::size_t i = 0; (i < PlayerAuthInputFlags::Count); ++i) {
-			if (inputFlags.get(i)) {
-				flagsArray.push_back(i);
-			}
-		}
-		stream.writeList(flagsArray, [&](const auto& value) {
-			stream.writeVarInt(value);
-		});
+        this->inputFlags.writeList(stream);
 		stream.writeUnsignedVarInt(magic_enum::enum_integer(inputMode));
 		stream.writeUnsignedVarInt(magic_enum::enum_integer(playMode));
 		stream.writeVarInt(magic_enum::enum_integer(interactionMode));
@@ -239,9 +235,9 @@ public:
 			request->write(stream);
 		});
 		stream.writeOptional(blockActions, [&](const auto& array) {
-			stream.writeList(array, [&](const auto& v) {
-				v.write(stream);
-			});
+            stream.writeList(array, [&](const auto& v) {
+                v.write(stream);
+            }, 100);
 		});
 		stream.writeOptional(vehicleInfo ? std::optional{vehicleInfo->vehicleRotation} : std::nullopt, [&](const auto& value) {
 			stream.writeVec2(value);

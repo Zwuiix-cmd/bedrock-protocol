@@ -23,9 +23,10 @@ public:
     virtual ~SoundDataEvent() = default;
 
     virtual void read(ReadOnlyBinaryStream& stream) {
+        const auto variant = stream.readUnsignedVarInt();
         const auto rawType = stream.readUnsignedByte().value_or(0);
         const auto casted = magic_enum::enum_cast<SoundDataEventType>(rawType);
-        if (!casted.has_value()) {
+        if (!casted || variant != rawType) {
             stream.markOverflowed();
             return;
         }
@@ -58,7 +59,8 @@ public:
     }
 
     virtual void write(BinaryStream& stream) const {
-        stream.writeUnsignedByte(util::narrow<uint8_t>(util::toUnderlying(type)));
+        stream.writeUnsignedVarInt(util::toUnderlying(this->type));
+        stream.writeUnsignedByte(util::toUnderlying(this->type));
         switch (type) {
             case SoundDataEventType::Stop:
             case SoundDataEventType::Pause:

@@ -14,7 +14,7 @@ namespace bedrock::protocol {
 
 class ItemStackExtraDataShield : public ItemStackExtraData {
 public:
-    int64_t blockingTick;
+    int64_t blockingTick = 0;
 
     ItemStackExtraDataShield() = default;
     virtual ~ItemStackExtraDataShield() = default;
@@ -27,12 +27,16 @@ public:
         ItemStackExtraData(nbtValue, canPlaceOnValue, canDestroyValue),
         blockingTick(blockingTickValue) {}
 
-    virtual void read(ReadOnlyBinaryStream& stream) {
-        blockingTick = stream.readLong().value_or(0);
+    void read(ReadOnlyBinaryStream& stream) override {
+        ItemStackExtraData::read(stream);
+        this->blockingTick = 0;
+        if (!stream.hasOverflowed())
+            this->blockingTick = stream.readLong().value_or(0);
     }
 
     void write(BinaryStream& stream) const override {
-        stream.writeLong(blockingTick);
+        ItemStackExtraData::write(stream);
+        stream.writeLong(this->blockingTick);
     }
 };
 

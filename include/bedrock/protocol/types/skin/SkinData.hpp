@@ -100,23 +100,6 @@ public:
     virtual void write(BinaryStream& stream) const;
 };
 
-} // namespace bedrock::protocol
-
-namespace magic_enum::customize {
-
-template <> constexpr customize_t enum_name<::bedrock::protocol::SkinData::TrustedSkinFlag>(::bedrock::protocol::SkinData::TrustedSkinFlag value) noexcept {
-    switch (value) {
-        case ::bedrock::protocol::SkinData::TrustedSkinFlag::Unset: return "unset";
-        case ::bedrock::protocol::SkinData::TrustedSkinFlag::False: return "false";
-        case ::bedrock::protocol::SkinData::TrustedSkinFlag::True: return "true";
-        default: return invalid_tag;
-    }
-}
-
-}
-
-namespace bedrock::protocol {
-
 inline void SkinData::read(ReadOnlyBinaryStream& stream) {
         skinId = stream.readString().value_or("");
         resourcePatch = stream.readString().value_or("");
@@ -142,7 +125,9 @@ inline void SkinData::read(ReadOnlyBinaryStream& stream) {
         personaCapeOnClassic = stream.readBool().value_or(false);
         isPrimaryUser = stream.readBool().value_or(false);
         override = stream.readBool().value_or(false);
-        trustedSkinFlag = magic_enum::enum_cast<TrustedSkinFlag>(stream.readString().value_or("")).value_or(TrustedSkinFlag::Unset);
+        const auto trust = stream.readString().value_or("");
+        this->trustedSkinFlag = magic_enum::enum_cast<TrustedSkinFlag>(trust, magic_enum::case_insensitive)
+                                    .value_or(TrustedSkinFlag::Unset);
         profileHash = stream.readString().value_or("");
 }
 
